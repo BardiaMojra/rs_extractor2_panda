@@ -25,7 +25,7 @@ if use_stamp_for_extraction_dir:
   datetime = now.strftime("_%Y-%m-%d_%H-%M-%S")
   sav_dir = sav_dir + datetime
 
-sav_path = os.path.join(sav_pardir,sav_dir)
+sav_path = os.path.join(sav_pardir,sav_dir,frametype)
 
 if not os.path.exists(sav_path):
   os.makedirs(sav_path)
@@ -56,7 +56,7 @@ class rs_depth_Listener:
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
         "_nsec-"+str(data.header.stamp.nsecs)
       rospy.loginfo("info_06>> stamp: %s", stamp)
-      fname = os.path.join(sav_path, frametype, "%s_%s.txt" % (frametype, stamp))
+      fname = os.path.join(sav_path, "%s_%s.txt" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
 
       if sav_to_file_en:
