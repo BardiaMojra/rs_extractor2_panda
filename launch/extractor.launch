@@ -45,9 +45,10 @@
     <!-- Fake transform from world origin to robot origin (base) -->
     <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
     <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
-    <!-- <node name="rs_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" /> -->
 
-    <node name="rs_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py" />
+    <node name="rs_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" />
+
+    <!-- <node name="rs_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py" /> -->
 
   </group>
 </launch>
