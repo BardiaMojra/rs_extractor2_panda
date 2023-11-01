@@ -166,6 +166,10 @@ include_directories(
 
 catkin_install_python(PROGRAMS
   scripts/rs_depth_extractor.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
+catkin_install_python(PROGRAMS
   scripts/rs_rgb_extractor.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )

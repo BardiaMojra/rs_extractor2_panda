@@ -11,7 +11,7 @@ import numpy as np
 
 
 ## config
-sav_to_file_en = False
+sav_to_file_en = True
 use_stamp_for_extraction_dir = True
 sav_dir = "test01"
 frametype = "depth"
@@ -22,7 +22,7 @@ rospy.loginfo("info_01>> use_time_for_extraction_dir: %s" \
   % str(use_stamp_for_extraction_dir))
 if use_stamp_for_extraction_dir:
   now = datetime.now()
-  datetime = now.strftime("_%Y-%m-%d_%H-%M-%S")
+  datetime = now.strftime("_%Y-%m-%d_%H-%M")
   sav_dir = sav_dir + datetime
 
 sav_path = os.path.join(sav_pardir,sav_dir,frametype)
@@ -69,6 +69,35 @@ class rs_depth_Listener:
 # end of class rsListener
 
 if __name__ == "__main__":
+
+
+  """ RS Depth Image Processor Example
+
+  """
+#     epilog = """
+# Related examples:
+#   joint_position_file_playback.py; joint_trajectory_file_playback.py.
+#     """
+#     arg_fmt = argparse.RawDescriptionHelpFormatter
+#     parser = argparse.ArgumentParser(formatter_class=arg_fmt,
+#                                      description=main.__doc__,
+#                                      epilog=epilog)
+#     required = parser.add_argument_group('required arguments')
+#     required.add_argument(
+#         '-f', '--file', dest='filename', required=True,
+#         help='the file name to record to'
+#     )
+#     parser.add_argument(
+#         '-r', '--record-rate', type=int, default=100, metavar='RECORDRATE',
+#         help='rate at which to record (default: 100)'
+#     )
+#     args = parser.parse_args(rospy.myargv()[1:])
+
+
+
+
+
+
   rospy.init_node("depth_img_processor", anonymous=True)
   topic = "/camera/depth/image_rect_raw"
   listener = rs_depth_Listener(topic)

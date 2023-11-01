@@ -8,10 +8,11 @@ import os
 import numpy as np
 from datetime import datetime
 import numpy as np
+from PIL import Image
 
 
 ## config
-sav_to_file_en = False
+sav_to_file_en = True
 use_stamp_for_extraction_dir = True
 sav_dir = "test01"
 frametype = "rgb"
@@ -22,7 +23,7 @@ rospy.loginfo("info_01>> use_time_for_extraction_dir: %s" \
   % str(use_stamp_for_extraction_dir))
 if use_stamp_for_extraction_dir:
   now = datetime.now()
-  datetime = now.strftime("_%Y-%m-%d_%H-%M-%S")
+  datetime = now.strftime("_%Y-%m-%d_%H-%M")
   sav_dir = sav_dir + datetime
 
 sav_path = os.path.join(sav_pardir,sav_dir,frametype)
@@ -36,21 +37,21 @@ class rs_rgb_Listener:
   def __init__(self, topic):
     self.topic = topic
     self.bridge = CvBridge()
-    self.sub = rospy.Subscriber(self.topic, msg_Image, self.ImgDepthCallback)
+    self.sub = rospy.Subscriber(self.topic, msg_Image, self.ImgRGBCallback)
 
-  def ImgDepthCallback(self, data):
+  def ImgRGBCallback(self, data):
     try:
       cv_img = self.bridge.imgmsg_to_cv2(data, data.encoding)
-      pix = (data.width/2, data.height/2)
-      sys.stdout.write("%s: Depth at center(%d, %d): %f(mm)\n" % \
-        (self.topic, pix[0], pix[1], cv_img[pix[1], pix[0]]))
-      sys.stdout.flush()
-      rospy.loginfo("%s: Depth at center(%d, %d): %f(mm)\n" % \
-        (self.topic, pix[0], pix[1], cv_img[pix[1], pix[0]]))
+      # pix = (data.width/2, data.height/2)
+      # sys.stdout.write("%s: Depth at center(%d, %d): %f(mm)\n" % \
+        # (self.topic, pix[0], pix[1], cv_img[pix[1], pix[0]]))
+      # sys.stdout.flush()
+      # rospy.loginfo("%s: Depth at center(%d, %d): %f(mm)\n" % \
+        # (self.topic, pix[0], pix[1], cv_img[pix[1], pix[0]]))
       rospy.loginfo("info_03>> cv_img: %s", str(cv_img))
       rospy.loginfo("info_04>> type(cv_img): %s", str(type(cv_img)))
-      depth = np.array(cv_img)
-      rospy.loginfo("info_05>> depth: %s", str(depth))
+      rgb = np.array(cv_img)
+      rospy.loginfo("info_05>> rgb shape: %s", str(rgb.shape))
       rospy.loginfo("info_05>> cv_img.header [seq:sec:nsec]: %s : %s : %s", \
         str(data.header.seq), str(data.header.stamp.secs),str(data.header.stamp.nsecs))
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
@@ -58,8 +59,10 @@ class rs_rgb_Listener:
       rospy.loginfo("info_06>> stamp: %s", stamp)
       fname = os.path.join(sav_path, "%s_%s.txt" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
+      img = Image.fromarray(cv_img)
       if sav_to_file_en:
-        np.savetxt(fname, depth, delimiter=',')
+        img.save(fname+".jpeg")
+        # np.savetxt(fname, rgb, delimiter=',', fmt='%s')
 
     except CvBridgeError as e:
       rospy.loginfo("err_01>> %s", e)
@@ -68,8 +71,8 @@ class rs_rgb_Listener:
 # end of class rsListener
 
 if __name__ == "__main__":
-  rospy.init_node("depth_img_processor", anonymous=True)
-  topic = "/camera/color/image_rect_raw"
+  rospy.init_node("rgb_img_processor", anonymous=True)
+  topic = "/camera/color/image_raw"
   listener = rs_rgb_Listener(topic)
   rospy.spin()
 

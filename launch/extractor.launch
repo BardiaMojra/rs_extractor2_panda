@@ -28,6 +28,8 @@
       <arg name="tf_prefix"         value="$(arg camera)"/>
     </include>
 
+    <!-- <arg name="filename" default="test01" /> -->
+
     <!-- send fake joint values -->
     <!-- <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher"> -->
     <!-- <param name="use_gui" value="TRUE"/> -->
@@ -46,9 +48,14 @@
     <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
     <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
 
-    <!-- <node name="rs_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" /> -->
+    <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" />
 
-    <node name="rs_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py" />
+    <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py" />
 
+    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
+
+    <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" /> -->
+
+ <!-- <param name="port" value="$(arg port)" /> -->
   </group>
 </launch>
