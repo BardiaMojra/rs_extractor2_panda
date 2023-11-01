@@ -8,7 +8,7 @@ import os
 import numpy as np
 from datetime import datetime
 import numpy as np
-
+from PIL import Image
 
 ## config
 sav_to_file_en = True
@@ -59,7 +59,10 @@ class rs_depth_Listener:
       fname = os.path.join(sav_path, "%s_%s.txt" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
 
+      # img = Image.fromarray(depth)
+
       if sav_to_file_en:
+        # img.save(fname+".png")
         np.savetxt(fname, depth, delimiter=',')
 
     except CvBridgeError as e:

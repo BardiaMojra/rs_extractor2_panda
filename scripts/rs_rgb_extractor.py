@@ -57,7 +57,7 @@ class rs_rgb_Listener:
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
         "_nsec-"+str(data.header.stamp.nsecs)
       rospy.loginfo("info_06>> stamp: %s", stamp)
-      fname = os.path.join(sav_path, "%s_%s.txt" % (frametype, stamp))
+      fname = os.path.join(sav_path, "%s_%s" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
       img = Image.fromarray(cv_img)
       if sav_to_file_en:
