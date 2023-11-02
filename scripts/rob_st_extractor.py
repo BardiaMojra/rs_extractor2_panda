@@ -2,13 +2,17 @@
 
 
 import argparse
-
 import rospy
+from datetime import datetime
+import os
 
 import baxter_interface
 from baxter_examples import JointRecorder
-
 from baxter_interface import CHECK_VERSION
+
+
+
+
 
 
 def main():
@@ -27,7 +31,12 @@ def main():
   You can later play the movements back using one of the
   *_file_playback examples.
   """
-
+  ## config
+  sav_to_file_en = True
+  use_stamp_for_extraction_dir = True
+  # sav_dir = "test01"
+  frametype = "state"
+  sav_pardir = "/home/smerx/bagfiles/out/"
 
   epilog = """
     Related examples:
@@ -49,6 +58,18 @@ def main():
   args = parser.parse_args(rospy.myargv()[1:])
 
 
+
+  rospy.loginfo("info_01>> Initializing node...")
+  ## init dirs
+  if use_stamp_for_extraction_dir:
+    now = datetime.now()
+    datetime = now.strftime("_%Y-%m-%d_%H-%M")
+    sav_dir = args.filename + datetime
+
+  sav_path = os.path.join(sav_pardir,sav_dir,frametype)
+
+  rospy.loginfo("info_02>> filename: %s", args.filename)
+  rospy.loginfo("info_03>> sav_path: %s", sav_path)
 
   print("Initializing node... ")
   rospy.init_node("rsdk_joint_recorder")

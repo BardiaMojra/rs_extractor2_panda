@@ -38,7 +38,12 @@
     <!-- </node> -->
 
     <!-- Combine joint values -->
-    <node name="robot_state_publisher" pkg="robot_state_publisher" type="state_publisher" />
+    <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="state_publisher" />-->
+
+    <!-- publish robot and joint states -->
+    <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher" />
+    <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher" />
+    <node name="jsp_gui" pkg="joint_state_publisher_gui" type="joint_state_publisher_gui" />
 
     <!-- Show realsense pointcloud in Rviz   -->
     <!-- <node name="rviz" pkg="rviz" type="rviz" args="-d $(find realsense2_camera)/rviz/pointcloud.rviz" required="true" /> -->
@@ -57,7 +62,7 @@
     <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
 
     <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
-    <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py">
+    <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py">
     <param name="filename" value="$(arg filename)"/>
     <param name="RECORDRATE" value="100"/>
     </node>

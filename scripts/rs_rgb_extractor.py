@@ -7,7 +7,6 @@ import sys
 import os
 import numpy as np
 from datetime import datetime
-import numpy as np
 from PIL import Image
 
 
