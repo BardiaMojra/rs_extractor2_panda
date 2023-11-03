@@ -28,9 +28,12 @@
       <arg name="tf_prefix"         value="$(arg camera)"/>
     </include>
 
-    <arg name="filename" default="test01" />
+    <!-- test config -->
+    <arg name="test_ID" default="test01" />
+    <arg name="test_dir" value="/home/smerx/bagfiles/out/"/>
+    <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 
-    <param name="robot_description" command="$(find xacro)/xacro --inorder $(find baxter_description)/urdf/baxter.urdf.xacro"/>
+    <!-- <param name="robot_description" command="$(find xacro)/xacro - -inorder $(find baxter_description)/urdf/baxter.urdf.xacro"/> -->
 
     <!-- send fake joint values -->
     <!-- <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher"> -->
@@ -41,9 +44,9 @@
     <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="state_publisher" />-->
 
     <!-- publish robot and joint states -->
-    <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher" />
+    <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher" />
     <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher" />
-    <node name="jsp_gui" pkg="joint_state_publisher_gui" type="joint_state_publisher_gui" />
+    <node name="jsp_gui" pkg="joint_state_publisher_gui" type="joint_state_publisher_gui" /> -->
 
     <!-- Show realsense pointcloud in Rviz   -->
     <!-- <node name="rviz" pkg="rviz" type="rviz" args="-d $(find realsense2_camera)/rviz/pointcloud.rviz" required="true" /> -->
@@ -55,18 +58,17 @@
     <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
     <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
 
-    <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" />
+    <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py"
+    args="--file $(arg sav_path)"/>
 
-    <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py" />
+    <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
+    args="--file $(arg sav_path)"/>
 
     <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
 
     <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
-    <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py">
-    <param name="filename" value="$(arg filename)"/>
-    <param name="RECORDRATE" value="100"/>
-    </node>
+    <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
+    args="--file $(arg sav_path)"/>
 
- <!-- <param name="port" value="$(arg port)" /> -->
   </group>
 </launch>

@@ -3,38 +3,26 @@
 import rospy
 from sensor_msgs.msg import Image as msg_Image
 from cv_bridge import CvBridge, CvBridgeError
-import sys
+# import sys
 import os
 import numpy as np
 from datetime import datetime
 from PIL import Image
+import argparse
+
 
 
 ## config
 sav_to_file_en = True
 use_stamp_for_extraction_dir = True
-sav_dir = "test01"
+# sav_dir = "test01"
 frametype = "rgb"
-sav_pardir = "/home/smerx/bagfiles/out/"
-
-## init dirs
-rospy.loginfo("info_01>> use_time_for_extraction_dir: %s" \
-  % str(use_stamp_for_extraction_dir))
-if use_stamp_for_extraction_dir:
-  now = datetime.now()
-  datetime = now.strftime("_%Y-%m-%d_%H-%M")
-  sav_dir = sav_dir + datetime
-
-sav_path = os.path.join(sav_pardir,sav_dir,frametype)
-
-if not os.path.exists(sav_path):
-  os.makedirs(sav_path)
-  rospy.loginfo("info_02>> make dir: %s" % sav_path)
-
+# sav_pardir = "/home/smerx/bagfiles/out/"
 
 class rs_rgb_Listener:
-  def __init__(self, topic):
+  def __init__(self, topic, sav_path):
     self.topic = topic
+    self.sav_path = sav_path
     self.bridge = CvBridge()
     self.sub = rospy.Subscriber(self.topic, msg_Image, self.ImgRGBCallback)
 
@@ -56,7 +44,7 @@ class rs_rgb_Listener:
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
         "_nsec-"+str(data.header.stamp.nsecs)
       rospy.loginfo("info_06>> stamp: %s", stamp)
-      fname = os.path.join(sav_path, "%s_%s" % (frametype, stamp))
+      fname = os.path.join(self.sav_path, "%s_%s" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
       img = Image.fromarray(cv_img)
       if sav_to_file_en:
@@ -69,10 +57,44 @@ class rs_rgb_Listener:
     return
 # end of class rsListener
 
-if __name__ == "__main__":
+def main():
+  """ RS Depth Image Processor Example """
+  epilog = """ Extracts depth image from a ROS image topic and saves it """
+  arg_fmt = argparse.RawDescriptionHelpFormatter
+  parser = argparse.ArgumentParser(formatter_class=arg_fmt,
+                                   description=main.__doc__,
+                                   epilog=epilog)
+  required = parser.add_argument_group('required arguments')
+  required.add_argument('-f', '--file', dest='filename', required=True,
+                        help='the file name to record to')
+  parser.add_argument(
+        '-r', '--record-rate', type=int, default=100, metavar='RECORDRATE',
+        help='rate at which to record (default: 100)'    )
+  args = parser.parse_args(rospy.myargv()[1:])
+
+  ## init dirs
+  rospy.loginfo("info_01>> use_time_for_extraction_dir: %s" \
+                 % str(use_stamp_for_extraction_dir))
+  if use_stamp_for_extraction_dir:
+    now = datetime.now()
+    dttag = now.strftime("_%Y-%m-%d_%H-%M")
+    sav_dir = args.filename + dttag
+  else:
+    sav_dir = args.filename
+
+  sav_path = os.path.join(sav_dir,frametype)
+
+  if not os.path.exists(sav_path):
+    os.makedirs(sav_path)
+    rospy.loginfo("info_02>> make dir: %s" % sav_path)
+
   rospy.init_node("rgb_img_processor", anonymous=True)
   topic = "/camera/color/image_raw"
-  listener = rs_rgb_Listener(topic)
+  listener = rs_rgb_Listener(topic, sav_path)
   rospy.spin()
 
+  # end of main()
+
+if __name__ == "__main__":
+  main()
 # EOF

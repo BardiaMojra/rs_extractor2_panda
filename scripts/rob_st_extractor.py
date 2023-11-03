@@ -63,8 +63,8 @@ def main():
   ## init dirs
   if use_stamp_for_extraction_dir:
     now = datetime.now()
-    datetime = now.strftime("_%Y-%m-%d_%H-%M")
-    sav_dir = args.filename + datetime
+    dttag = now.strftime("_%Y-%m-%d_%H-%M")
+    sav_dir = args.filename + dttag
 
   sav_path = os.path.join(sav_pardir,sav_dir,frametype)
 
