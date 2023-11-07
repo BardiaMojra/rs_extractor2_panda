@@ -11,10 +11,6 @@ from baxter_examples import JointRecorder
 from baxter_interface import CHECK_VERSION
 
 
-
-
-
-
 def main():
   """RSDK Joint Recorder Example
 
@@ -32,14 +28,13 @@ def main():
   *_file_playback examples.
   """
   ## config
-  sav_to_file_en = True
   use_stamp_for_extraction_dir = True
   # sav_dir = "test01"
   frametype = "state"
-  sav_pardir = "/home/smerx/bagfiles/out/"
+  # sav_pardir = "/home/smerx/bagfiles/out/"
 
-  epilog = """
-    Related examples:
+  ## arg in
+  epilog = """ Related examples:
       joint_position_file_playback.py; joint_trajectory_file_playback.py.
   """
   arg_fmt = argparse.RawDescriptionHelpFormatter
@@ -57,34 +52,32 @@ def main():
   )
   args = parser.parse_args(rospy.myargv()[1:])
 
-
-
-  rospy.loginfo("info_01>> Initializing node...")
   ## init dirs
+  rospy.loginfo("info_01>> Initializing node...")
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")
     sav_dir = args.filename + dttag
+  else:
+    sav_dir = args.filename
 
-  sav_path = os.path.join(sav_pardir,sav_dir,frametype)
-
+  sav_path = os.path.join(sav_dir,frametype)
   rospy.loginfo("info_02>> filename: %s", args.filename)
   rospy.loginfo("info_03>> sav_path: %s", sav_path)
 
-  print("Initializing node... ")
+  ## init ros node
   rospy.init_node("rsdk_joint_recorder")
   print("Getting robot state... ")
   rs = baxter_interface.RobotEnable(CHECK_VERSION)
   print("Enabling robot... ")
   rs.enable()
-
   recorder = JointRecorder(args.filename, args.record_rate)
   rospy.on_shutdown(recorder.stop)
-
   print("Recording. Press Ctrl-C to stop.")
   recorder.record()
-
   print("\nDone.")
+  # end of main()
 
 if __name__ == '__main__':
   main()
+# EOF

@@ -42,7 +42,7 @@ class rs_depth_Listener:
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
         "_nsec-"+str(data.header.stamp.nsecs)
       rospy.loginfo("info_06>> stamp: %s", stamp)
-      fname = os.path.join(self.sav_path, "%s_%s.txt" % (frametype, stamp))
+      fname = os.path.join(self.sav_path, "%s_%s.png" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
       if sav_to_file_en:
         np.savetxt(fname, depth, delimiter=',')
@@ -69,6 +69,7 @@ def main():
   args = parser.parse_args(rospy.myargv()[1:])
 
   ## init dirs
+  rospy.loginfo("info_01>> Initializing node...")
   rospy.loginfo("info_01>> use_time_for_extraction_dir: %s" \
                 % str(use_stamp_for_extraction_dir))
   if use_stamp_for_extraction_dir:
