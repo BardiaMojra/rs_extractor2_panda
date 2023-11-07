@@ -25,25 +25,18 @@ if not args.input:
   print("For help type --help")
   exit()
 
-indir = "/home/smerx/bagfiles/out/test01_2023-11-02_15-22/depth"
-# indir = args.input
-# indir = os.path.join(indir,)
-
-
-
-
 # init cv window
 cv.namedWindow("Depth Stream", cv.WINDOW_AUTOSIZE)
-files = os.listdir(indir)
-print("nbug001>>> file names: " + str(indir))
+files = os.path.basename(args.input)
+print("nbug001>>> file names: " + str(args.input))
 for f in files:
   time.sleep(PERIOD)
   # read frames
-  fname = os.path.join(indir, f)
+  fname = os.path.join(args.input, f)
   print("nbug00XX2>>> file names: " + fname)
 
   st()
-  dep = cv.imread(fname, cv.IMREAD_ANYDEPTH)
+  dep = cv.imread(fname)
   cv.imshow("f", dep)
   k = cv.waitKey(0)
   if k == 27 or k == ord("c"):
