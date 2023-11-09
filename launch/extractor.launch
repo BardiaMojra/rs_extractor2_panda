@@ -29,7 +29,7 @@
     </include>
 
     <!-- test config -->
-    <arg name="test_ID" default="test01" />
+    <arg name="test_ID" default="test0X2_02" />
     <arg name="test_dir" value="/home/smerx/bagfiles/out/"/>
     <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 

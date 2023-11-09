@@ -1,0 +1,81 @@
+<launch>
+  <arg name="serial_no"             default=""/>
+  <arg name="json_file_path"        default=""/>
+  <arg name="camera"                default="camera"/>
+  <arg name="tf_prefix"           default="$(arg camera)"/>
+  <arg name="external_manager"    default="false"/>
+  <arg name="manager"             default="realsense2_camera_manager"/>
+
+  <group ns="$(arg camera)">
+    <!-- <include file="$(find realsense2_camera)/launch/includes/nodelet.launch.xml">
+      <arg name="serial_no"         value="$(arg serial_no)"/>
+      <arg name="json_file_path"    value="$(arg json_file_path)"/>
+      <arg name="depth_width"       value="640"/>
+      <arg name="depth_height"      value="480"/>
+      <arg name="depth_fps"         value="30"/>
+      <arg name="color_width"       value="640"/>
+      <arg name="color_height"      value="480"/>
+      <arg name="color_fps"         value="30"/>
+      <arg name="enable_depth"      value="true"/>
+      <arg name="enable_color"      value="true"/>
+      <arg name="enable_infra1"     value="false"/>
+      <arg name="enable_infra2"     value="false"/>
+      <arg name="enable_fisheye"    value="false"/>
+      <arg name="enable_gyro"       value="false"/>
+      <arg name="enable_accel"      value="false"/>
+      <arg name="enable_pointcloud" value="true"/>
+      <arg name="enable_sync"       value="true"/>
+      <arg name="tf_prefix"         value="$(arg camera)"/>
+    </include> -->
+
+    <!-- test config -->
+    <arg name="test_ID" default="test01" />
+    <arg name="test_dir" value="/home/smerx/bagfiles/out/"/>
+    <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
+
+
+    <!-- robot setup -->
+    <param name="robot_description" command="$(find xacro)/xacro --inorder $(find baxter_description)/urdf/baxter.urdf.xacro"/>
+
+    <!-- send fake joint values -->
+    <!-- <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher"> -->
+    <!-- <param name="use_gui" value="TRUE"/> -->
+    <!-- </node> -->
+
+    <!-- Combine joint values -->
+    <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="state_publisher" />-->
+
+    <!-- publish robot and joint states -->
+    <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher" />
+    <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher" />
+    <node name="jsp_gui" pkg="joint_state_publisher_gui" type="joint_state_publisher_gui" /> -->
+
+    <!-- Show realsense pointcloud in Rviz   -->
+    <node name="rviz" pkg="rviz" type="rviz" args="-d $(find realsense2_camera)/rviz/pointcloud.rviz" required="true" />
+
+    <!-- Show in Robot in Rviz   -->
+    <!-- <node name="rviz" pkg="rviz" type="rviz" args="-d $(find baxter_description)/launch/baxter.rviz"/> -->
+
+    <!-- Fake transform from world origin to robot origin (base) -->
+    <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
+    <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
+
+    <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py"
+    args="--file $(arg sav_path)"/>
+
+    <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
+    args="--file $(arg sav_path)"/>
+
+    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
+
+    <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
+    <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
+    args="--file $(arg sav_path)"/>
+
+    <!-- record bagfile -->
+    <arg name="bag_file" value="$(arg sav_path)/$(arg test_ID).bag"/>
+
+    <!-- <node name="record" pkg="rosbag" type="record" args="-a -O $(arg bag_file)"/> -->
+
+  </group>
+</launch>

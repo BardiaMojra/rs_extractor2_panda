@@ -48,7 +48,7 @@ class rs_rgb_Listener:
       rospy.loginfo("info_07>> fname: %s", fname)
       img = Image.fromarray(cv_img)
       if sav_to_file_en:
-        img.save(fname+".jpeg")
+        img.save(fname+".png")
         # np.savetxt(fname, rgb, delimiter=',', fmt='%s')
 
     except CvBridgeError as e:

@@ -9,6 +9,7 @@ import numpy as np
 from datetime import datetime
 # from PIL import Image
 import argparse
+import cv2 as cv
 
 ## config
 sav_to_file_en = True
@@ -35,7 +36,7 @@ class rs_depth_Listener:
         (self.topic, pix[0], pix[1], cv_img[pix[1], pix[0]]))
       rospy.loginfo("info_03>> cv_img: %s", str(cv_img))
       rospy.loginfo("info_04>> type(cv_img): %s", str(type(cv_img)))
-      depth = np.array(cv_img)
+      depth = np.array(cv_img, np.uint16)
       rospy.loginfo("info_05>> depth: %s", str(depth))
       rospy.loginfo("info_05>> cv_img.header [seq:sec:nsec]: %s : %s : %s", \
         str(data.header.seq), str(data.header.stamp.secs),str(data.header.stamp.nsecs))
@@ -45,7 +46,8 @@ class rs_depth_Listener:
       fname = os.path.join(self.sav_path, "%s_%s.png" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
       if sav_to_file_en:
-        np.savetxt(fname, depth, delimiter=',')
+        cv.imwrite(fname, depth)
+        # np.savetxt(fname, depth, delimiter=',')
 
     except CvBridgeError as e:
       rospy.loginfo("err_01>> %s", e)
