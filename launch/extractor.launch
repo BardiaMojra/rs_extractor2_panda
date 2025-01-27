@@ -6,7 +6,7 @@
   <arg name="external_manager"    default="false"/>
   <arg name="manager"             default="realsense2_camera_manager"/>
 
-  <group ns="$(arg camera)">
+  <!-- <group ns="$(arg camera)">
     <include file="$(find realsense2_camera)/launch/includes/nodelet.launch.xml">
       <arg name="serial_no"         value="$(arg serial_no)"/>
       <arg name="json_file_path"    value="$(arg json_file_path)"/>
@@ -27,10 +27,12 @@
       <arg name="enable_sync"       value="true"/>
       <arg name="tf_prefix"         value="$(arg camera)"/>
     </include>
+  </group>  -->
 
+  <group>
     <!-- test config -->
     <arg name="test_ID" default="test0X2_02" />
-    <arg name="test_dir" value="/home/smerx/bagfiles/out/"/>
+    <arg name="test_dir" value="/home/smerx/bag_out/"/>
     <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 
     <!-- <param name="robot_description" command="$(find xacro)/xacro - -inorder $(find baxter_description)/urdf/baxter.urdf.xacro"/> -->
@@ -58,17 +60,34 @@
     <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
     <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
 
-    <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py"
-    args="--file $(arg sav_path)"/>
+    <!--
+    /camera/color/camera_info
+    /camera/color/image_raw
+    /camera/depth/color/points
+    /clock
+    /robot/digital_io/left_button_show/state
+    /robot/joint_states
+    /robot/limb/left/endpoint_state
+    /rosout
+    /rosout_agg
+    /tf -->
+
+    <!-- <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" args="- -file $(arg sav_path)"/> -->
 
     <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
     args="--file $(arg sav_path)"/>
 
+    <node name="cam_pc-cvs_extr" pkg="rs_extractor2" type="rs_pc-csv_extractor.py"
+    args="-sp $(arg sav_path)"/>
+
+    <node name="rob_digio_extr" pkg="rs_extractor2" type="baxter_digio_extractor.py"
+    args="-sp $(arg sav_path)"/>
+
     <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
 
     <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
-    <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
-    args="--file $(arg sav_path)"/>
+    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
+    args="- -file $(arg sav_path)"/> -->
 
   </group>
 </launch>

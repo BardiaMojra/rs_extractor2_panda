@@ -53,7 +53,7 @@ class rs_depth_Listener:
       rospy.loginfo("err_01>> %s", e)
 
     return
-# end of class rsListener
+# end of class rs_depth_Listener
 
 def main():
   """ RS Depth Image Processor Example """

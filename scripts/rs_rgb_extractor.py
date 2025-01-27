@@ -58,29 +58,26 @@ class rs_rgb_Listener:
 # end of class rsListener
 
 def main():
-  """ RS Depth Image Processor Example """
-  epilog = """ Extracts depth image from a ROS image topic and saves it """
+  epilog = """ Extracts RGB image from a ROS topic and saves it """
   arg_fmt = argparse.RawDescriptionHelpFormatter
   parser = argparse.ArgumentParser(formatter_class=arg_fmt,
                                    description=main.__doc__,
                                    epilog=epilog)
   required = parser.add_argument_group('required arguments')
-  required.add_argument('-f', '--file', dest='filename', required=True,
+  required.add_argument('-sp', '--sav_path', dest='sav_path', required=True,
                         help='the file name to record to')
-  parser.add_argument(
-        '-r', '--record-rate', type=int, default=100, metavar='RECORDRATE',
-        help='rate at which to record (default: 100)'    )
+  parser.add_argument('-r', '--record-rate', type=int, default=100, metavar='RECORDRATE',
+                      help='rate at which to record (default: 100)'    )
   args = parser.parse_args(rospy.myargv()[1:])
 
   ## init dirs
-  rospy.loginfo("info_01>> use_time_for_extraction_dir: %s" \
-                 % str(use_stamp_for_extraction_dir))
+  rospy.loginfo("rs_rgb_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")
-    sav_dir = args.filename + dttag
+    sav_dir = args.sav_path + dttag
   else:
-    sav_dir = args.filename
+    sav_dir = args.sav_path
 
   sav_path = os.path.join(sav_dir,frametype)
 
