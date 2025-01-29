@@ -14,8 +14,9 @@ import argparse
 import os
 from datetime import datetime
 import pandas as pd
-
+# import pdb.pdb.set_trace as st
 from std_msgs.msg import String
+from baxter_core_msgs.msg import DigitalIOState
 
 # from plyfile import PlyData, PlyElement
 # import numpy as np
@@ -41,51 +42,29 @@ class baxter_dig_io_Listener:
     self.topic = topic
     self.sav_path = sav_path
     self.bridge = CvBridge()
-    self.sub = rospy.Subscriber(topic, PointCloud2, self.pc2callback)
+    self.sub = rospy.Subscriber(topic, DigitalIOState, self.dio_callback)
 
-  def pc2callback(self, pc2_msg):
+  def dio_callback(self, dio_msg):
     try:
       rospy.loginfo("%s:pc2callback-try>> successful" % script_name)
+      rospy.loginfo("%s:pc2callback-try>> dio_msg: %s" % (script_name, str(dio_msg)))
+
+      # st()
 
 
-      pc = ros_numpy.numpify(pc2_msg)
+      rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
+      stamp = str(rospy.Time.now()).zfill(25)
+      state = str(dio_msg.state).zfill(3)
+      # stamp = "seq-"+str(dio_msg.header.seq)+ \
+      #         "_sec-"+str(dio_msg.header.stamp.secs)+ \
+      #         "_nsec-"+str(dio_msg.header.stamp.nsecs)
 
-      # plyfile
-      # vertices = np.core.records.fromarrays(pc.T, names='x, y, z, red, green, blue', formats='f4, f4, f4, u1, u1, u1')
-      # vertex_element = PlyElement.describe(vertices, 'vertex')
-      # ply_data = PlyData([vertex_element])
+      fname = os.path.join(self.sav_path, "%s_%s_%s.txt" % (frametype, stamp, state))
+      # rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
 
-      # open3d
-      # points = np.array([pc['x'], pc['y'], pc['z']]).T
-      # rgb = np.array([pc['r'], pc['g'], pc['b']]).T
-      # pcd = o3d.geometry.PointCloud()
-      # pcd.points = o3d.utility.Vector3dVector(points)
-      # pcd.colors = o3d.utility.Vector3dVector(rgb.astype(np.float64) / 255.0)
-
-      # csv
-      df = pd.DataFrame(pc, columns=['x', 'y', 'z', 'r', 'g', 'b'])
-
-      stamp = "seq-"+str(pc2_msg.header.seq)+ \
-              "_sec-"+str(pc2_msg.header.stamp.secs)+ \
-              "_nsec-"+str(pc2_msg.header.stamp.nsecs)
-      # rospy.loginfo("%s:pc2callback-try>> stamp: %s" % (script_name, stamp))
-      fname = os.path.join(self.sav_path, "%s_%s" % (frametype, stamp))
-      rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
-
-
-      if sav_to_file_en:
-
-        # open3d
-        # o3d.io.write_point_cloud(fname, pcd)
-
-        # plyfile
-        # ply_data.write(fname)
-
-        # csv file
-        fname = fname+".csv"
-        df.to_csv(fname, index=False)
-
-        rospy.loginfo("%s:pc2callback-try>> Saved point cloud to %s" % (script_name,fname))
+      with open(fname, "w") as file:
+        pass
+        file.close()
     except CvBridgeError as e:
       rospy.loginfo("%s:CVBridge-err01>> %s" % ( script_name, e))
     return
