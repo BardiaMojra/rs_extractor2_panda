@@ -69,6 +69,7 @@
     /camera/color/camera_info
     /camera/color/image_raw
     /camera/depth/color/points
+    "/camera/depth/image_rect_raw"
     /clock
     /robot/digital_io/left_button_show/state
     /robot/joint_states
@@ -90,6 +91,10 @@
 
     <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_jointstate_extractor.py"
     args="-sp $(arg sav_path)"/>
+
+    <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_leftendpoint_state_extractor.py"
+    args="-sp $(arg sav_path)"/>
+
 
 
     <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->

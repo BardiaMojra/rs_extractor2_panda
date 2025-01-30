@@ -29,7 +29,7 @@ sav_to_file_en = True
 use_stamp_for_extraction_dir = True
 topic = "/camera/depth/color/points"
 # sav_dir = "test01"
-frametype = "pc-csv"
+frametype = "pc_csv"
 # sav_pardir = "/home/smerx/bagfiles/out/"
 #script_path = __file__
 script_name = os.path.basename(__file__)
@@ -63,10 +63,12 @@ class rs_ply_Listener:
       # csv
       df = pd.DataFrame(pc, columns=['x', 'y', 'z', 'r', 'g', 'b'])
 
-      stamp = "seq-"+str(pc2_msg.header.seq)+ \
-              "_sec-"+str(pc2_msg.header.stamp.secs)+ \
-              "_nsec-"+str(pc2_msg.header.stamp.nsecs)
-      # rospy.loginfo("%s:pc2callback-try>> stamp: %s" % (script_name, stamp))
+      rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
+      stamp = str(rospy.Time.now()).zfill(25)
+      # stamp = "seq-"+str(pc2_msg.header.seq)+ \
+      #         "_sec-"+str(pc2_msg.header.stamp.secs)+ \
+      #         "_nsec-"+str(pc2_msg.header.stamp.nsecs)
+      # # rospy.loginfo("%s:pc2callback-try>> stamp: %s" % (script_name, stamp))
       fname = os.path.join(self.sav_path, "%s_%s" % (frametype, stamp))
       rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
 
@@ -105,7 +107,7 @@ def main():
   args = parser.parse_args(rospy.myargv()[1:])
 
   ## init dirs
-  rospy.loginfo("rs_ply_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
+  rospy.loginfo("rs_pc_csv_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")

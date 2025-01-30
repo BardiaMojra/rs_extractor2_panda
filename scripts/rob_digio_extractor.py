@@ -64,6 +64,7 @@ class baxter_dig_io_Listener:
 
       with open(fname, "w") as file:
         pass
+        file.write(str(dio_msg))
         file.close()
     except CvBridgeError as e:
       rospy.loginfo("%s:CVBridge-err01>> %s" % ( script_name, e))

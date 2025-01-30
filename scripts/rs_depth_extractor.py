@@ -17,7 +17,7 @@ use_stamp_for_extraction_dir = True
 # sav_dir = "test01"
 frametype = "depth"
 # sav_pardir = "/home/smerx/bagfiles/out/"
-
+topic = "/camera/depth/image_rect_raw"
 class rs_depth_Listener:
   def __init__(self, topic, sav_path):
     self.topic = topic
@@ -88,7 +88,7 @@ def main():
     rospy.loginfo("info_02>> make dir: %s" % sav_path)
 
   rospy.init_node("depth_img_processor", anonymous=True)
-  topic = "/camera/depth/image_rect_raw"
+
   listener = rs_depth_Listener(topic, sav_path)
   rospy.spin()
   # end of main()
