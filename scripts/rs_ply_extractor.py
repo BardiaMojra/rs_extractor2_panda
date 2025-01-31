@@ -6,8 +6,16 @@
 
 import rospy
 # import rosbag
-from sensor_msgs.msg import PointCloud2
+# from sensor_msgs.msg import PointCloud2
+import sensor_msgs.point_cloud2 as pc2
+
+from sensor_msgs.msg import PointCloud2, PointField
 import numpy as np
+# import open3d as o3d
+# import sensor_msgs.point_cloud2 as pc2
+import ctypes
+import struct
+
 import ros_numpy
 # import open3d as o3d
 import argparse
@@ -41,45 +49,95 @@ class rs_ply_Listener:
     self.bridge = CvBridge()
     self.sub = rospy.Subscriber(topic, PointCloud2, self.pc2callback)
 
-  def df_to_ply(self, df, filename):
-      """
-      Converts a pandas DataFrame containing RGB XYZ point cloud data to PLY format and saves it to a file.
+  # def df_to_ply(self, df, filename):
+  #     """
+  #     Converts a pandas DataFrame containing RGB XYZ point cloud data to PLY format and saves it to a file.
 
-      Args:
-          df (pd.DataFrame): DataFrame with columns 'x', 'y', 'z', 'red', 'green', 'blue'.
-          filename (str): Path to save the PLY file.
-      """
-      num_points = len(df)
+  #     Args:
+  #         df (pd.DataFrame): DataFrame with columns 'x', 'y', 'z', 'red', 'green', 'blue'.
+  #         filename (str): Path to save the PLY file.
+  #     """
+  #     num_points = len(df)
 
-      header = """ply
-  format ascii 1.0
-  element vertex {}
-  property float x
-  property float y
-  property float z
-  property uchar red
-  property uchar green
-  property uchar blue
-  end_header
-  """.format(num_points)
+  #     header = """ply
+  # format ascii 1.0
+  # element vertex {}
+  # property float x
+  # property float y
+  # property float z
+  # property uchar red
+  # property uchar green
+  # property uchar blue
+  # end_header
+  # """.format(num_points)
 
-      with open(filename, 'w') as f:
-        f.write(header)
-        for _, row in df.iterrows():
-          f.write("{} {} {} {} {} {}\n".format(
-              row['x'], row['y'], row['z'],
-              int(row['red']), int(row['green']), int(row['blue'])
-          ))
-      f.close()
+  #     with open(filename, 'w') as f:
+  #       f.write(header)
+  #       for _, row in df.iterrows():
+  #         f.write("{} {} {} {} {} {}\n".format(
+  #             row['x'], row['y'], row['z'],
+  #             int(row['red']), int(row['green']), int(row['blue'])
+  #         ))
+  #     f.close()
+
+  def pc_to_df(self, pc_msg):
+    xyz = np.array([[0,0,0]])
+    rgb = np.array([[0,0,0]])
+    #self.lock.acquire()
+    gen = pc2.read_points(pc_msg, skip_nans=True)
+    int_data = list(gen)
+
+    for x in int_data:
+      test = x[3]
+      # cast float32 to int so that bitwise operations are possible
+      s = struct.pack('>f' ,test)
+      i = struct.unpack('>l',s)[0]
+      # you can get back the float value by the inverse operations
+      pack = ctypes.c_uint32(i).value
+      r = (pack & 0x00FF0000)>> 16
+      g = (pack & 0x0000FF00)>> 8
+      b = (pack & 0x000000FF)
+      # prints r,g,b values in the 0-255 range
+                  # x,y,z can be retrieved from the x[0],x[1],x[2]
+      xyz = np.append(xyz,[[x[0],x[1],x[2]]], axis = 0)
+      rgb = np.append(rgb,[[r,g,b]], axis = 0)
+
+    out_pcd = o3d.geometry.PointCloud()
+    out_pcd.points = o3d.utility.Vector3dVector(xyz)
+    out_pcd.colors = o3d.utility.Vector3dVector(rgb)
+    o3d.io.write_point_cloud("/home/atas/cloud.ply",out_pcd)
 
 
-
-  def pc2callback(self, pc2_msg):
+  def pc2callback(self, pc_msg):
     try:
       rospy.loginfo("%s:pc2callback-try>> successful" % script_name)
 
 
-      pc = ros_numpy.numpify(pc2_msg)
+      # pc = ros_numpy.numpify(pc2_msg)
+
+      xyz = np.array([[0,0,0]])
+      rgb = np.array([[0,0,0]])
+      #self.lock.acquire()
+      gen = pc2.read_points(pc_msg, skip_nans=True)
+      int_data = list(gen)
+
+      for x in int_data:
+        test = x[3]
+        # cast float32 to int so that bitwise operations are possible
+        s = struct.pack('>f' ,test)
+        i = struct.unpack('>l',s)[0]
+        # you can get back the float value by the inverse operations
+        pack = ctypes.c_uint32(i).value
+        r = (pack & 0x00FF0000)>> 16
+        g = (pack & 0x0000FF00)>> 8
+        b = (pack & 0x000000FF)
+        # prints r,g,b values in the 0-255 range
+                    # x,y,z can be retrieved from the x[0],x[1],x[2]
+        xyz = np.append(xyz,[[x[0],x[1],x[2]]], axis = 0)
+        rgb = np.append(rgb,[[r,g,b]], axis = 0)
+
+      rospy.loginfo("%s:pc2callback>> xyz: %s" % (script_name, str( xyz )))
+      rospy.loginfo("%s:pc2callback>> rgb: %s" % (script_name, str( rgb )))
 
       # plyfile
       # vertices = np.core.records.fromarrays(pc.T, names='x, y, z, red, green, blue', formats='f4, f4, f4, u1, u1, u1')
@@ -94,8 +152,8 @@ class rs_ply_Listener:
       # pcd.colors = o3d.utility.Vector3dVector(rgb.astype(np.float64) / 255.0)
 
       # csv
-      df = pd.DataFrame(pc, columns=['x', 'y', 'z', 'red', 'green', 'blue'])
-      df = df.dropna()
+      # df = pd.DataFrame(pc, columns=['x', 'y', 'z', 'red', 'green', 'blue'])
+      # df = df.dropna()
       rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
       stamp = str(rospy.Time.now()).zfill(25)
       # stamp = "seq-"+str(pc2_msg.header.seq)+ \
@@ -105,7 +163,7 @@ class rs_ply_Listener:
       fname = os.path.join(self.sav_path, "%s_%s.ply" % (frametype, stamp))
       rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
 
-      self.df_to_ply(df, fname)
+      # self.df_to_ply(df, fname)
       rospy.loginfo("%s:pc2callback-try>> Saved point cloud to %s" % (script_name,fname))
     except CvBridgeError as e:
       rospy.loginfo("%s:CVBridge-err01>> %s" % ( script_name, e))
