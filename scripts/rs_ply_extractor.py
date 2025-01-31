@@ -80,32 +80,32 @@ class rs_ply_Listener:
   #         ))
   #     f.close()
 
-  def pc_to_df(self, pc_msg):
-    xyz = np.array([[0,0,0]])
-    rgb = np.array([[0,0,0]])
-    #self.lock.acquire()
-    gen = pc2.read_points(pc_msg, skip_nans=True)
-    int_data = list(gen)
+  # def pc_to_df(self, pc_msg):
+  #   xyz = np.array([[0,0,0]])
+  #   rgb = np.array([[0,0,0]])
+  #   #self.lock.acquire()
+  #   gen = pc2.read_points(pc_msg, skip_nans=True)
+  #   int_data = list(gen)
 
-    for x in int_data:
-      test = x[3]
-      # cast float32 to int so that bitwise operations are possible
-      s = struct.pack('>f' ,test)
-      i = struct.unpack('>l',s)[0]
-      # you can get back the float value by the inverse operations
-      pack = ctypes.c_uint32(i).value
-      r = (pack & 0x00FF0000)>> 16
-      g = (pack & 0x0000FF00)>> 8
-      b = (pack & 0x000000FF)
-      # prints r,g,b values in the 0-255 range
-                  # x,y,z can be retrieved from the x[0],x[1],x[2]
-      xyz = np.append(xyz,[[x[0],x[1],x[2]]], axis = 0)
-      rgb = np.append(rgb,[[r,g,b]], axis = 0)
+  #   for x in int_data:
+  #     test = x[3]
+  #     # cast float32 to int so that bitwise operations are possible
+  #     s = struct.pack('>f' ,test)
+  #     i = struct.unpack('>l',s)[0]
+  #     # you can get back the float value by the inverse operations
+  #     pack = ctypes.c_uint32(i).value
+  #     r = (pack & 0x00FF0000)>> 16
+  #     g = (pack & 0x0000FF00)>> 8
+  #     b = (pack & 0x000000FF)
+  #     # prints r,g,b values in the 0-255 range
+  #                 # x,y,z can be retrieved from the x[0],x[1],x[2]
+  #     xyz = np.append(xyz,[[x[0],x[1],x[2]]], axis = 0)
+  #     rgb = np.append(rgb,[[r,g,b]], axis = 0)
 
-    out_pcd = o3d.geometry.PointCloud()
-    out_pcd.points = o3d.utility.Vector3dVector(xyz)
-    out_pcd.colors = o3d.utility.Vector3dVector(rgb)
-    o3d.io.write_point_cloud("/home/atas/cloud.ply",out_pcd)
+  #   out_pcd = o3d.geometry.PointCloud()
+  #   out_pcd.points = o3d.utility.Vector3dVector(xyz)
+  #   out_pcd.colors = o3d.utility.Vector3dVector(rgb)
+  #   o3d.io.write_point_cloud("/home/atas/cloud.ply",out_pcd)
 
 
   def pc2callback(self, pc_msg):
@@ -136,9 +136,10 @@ class rs_ply_Listener:
         xyz = np.append(xyz,[[x[0],x[1],x[2]]], axis = 0)
         rgb = np.append(rgb,[[r,g,b]], axis = 0)
 
+      rospy.loginfo("%s:pc2callback>> xyz.shape: %s" % (script_name, str( xyz.shape )))
+      rospy.loginfo("%s:pc2callback>> rgb.shape: %s" % (script_name, str( rgb.shape )))
       rospy.loginfo("%s:pc2callback>> xyz: %s" % (script_name, str( xyz )))
       rospy.loginfo("%s:pc2callback>> rgb: %s" % (script_name, str( rgb )))
-
       # plyfile
       # vertices = np.core.records.fromarrays(pc.T, names='x, y, z, red, green, blue', formats='f4, f4, f4, u1, u1, u1')
       # vertex_element = PlyElement.describe(vertices, 'vertex')
