@@ -29,7 +29,7 @@ sav_to_file_en = True
 use_stamp_for_extraction_dir = True
 topic = "/camera/depth/color/points"
 # sav_dir = "test01"
-frametype = "pc_csv"
+frametype = "pointcloud2"
 # sav_pardir = "/home/smerx/bagfiles/out/"
 #script_path = __file__
 script_name = os.path.basename(__file__)
@@ -40,6 +40,39 @@ class rs_ply_Listener:
     self.sav_path = sav_path
     self.bridge = CvBridge()
     self.sub = rospy.Subscriber(topic, PointCloud2, self.pc2callback)
+
+  def df_to_ply(self, df, filename):
+      """
+      Converts a pandas DataFrame containing RGB XYZ point cloud data to PLY format and saves it to a file.
+
+      Args:
+          df (pd.DataFrame): DataFrame with columns 'x', 'y', 'z', 'red', 'green', 'blue'.
+          filename (str): Path to save the PLY file.
+      """
+      num_points = len(df)
+
+      header = """ply
+  format ascii 1.0
+  element vertex {}
+  property float x
+  property float y
+  property float z
+  property uchar red
+  property uchar green
+  property uchar blue
+  end_header
+  """.format(num_points)
+
+      with open(filename, 'w') as f:
+        f.write(header)
+        for _, row in df.iterrows():
+          f.write("{} {} {} {} {} {}\n".format(
+              row['x'], row['y'], row['z'],
+              int(row['red']), int(row['green']), int(row['blue'])
+          ))
+      f.close()
+
+
 
   def pc2callback(self, pc2_msg):
     try:
@@ -61,31 +94,19 @@ class rs_ply_Listener:
       # pcd.colors = o3d.utility.Vector3dVector(rgb.astype(np.float64) / 255.0)
 
       # csv
-      df = pd.DataFrame(pc, columns=['x', 'y', 'z', 'r', 'g', 'b'])
-
+      df = pd.DataFrame(pc, columns=['x', 'y', 'z', 'red', 'green', 'blue'])
+      df = df.dropna()
       rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
       stamp = str(rospy.Time.now()).zfill(25)
       # stamp = "seq-"+str(pc2_msg.header.seq)+ \
       #         "_sec-"+str(pc2_msg.header.stamp.secs)+ \
       #         "_nsec-"+str(pc2_msg.header.stamp.nsecs)
       # # rospy.loginfo("%s:pc2callback-try>> stamp: %s" % (script_name, stamp))
-      fname = os.path.join(self.sav_path, "%s_%s" % (frametype, stamp))
+      fname = os.path.join(self.sav_path, "%s_%s.ply" % (frametype, stamp))
       rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
 
-
-      if sav_to_file_en:
-
-        # open3d
-        # o3d.io.write_point_cloud(fname, pcd)
-
-        # plyfile
-        # ply_data.write(fname)
-
-        # csv file
-        fname = fname+".csv"
-        df.to_csv(fname, index=False)
-
-        rospy.loginfo("%s:pc2callback-try>> Saved point cloud to %s" % (script_name,fname))
+      self.df_to_ply(df, fname)
+      rospy.loginfo("%s:pc2callback-try>> Saved point cloud to %s" % (script_name,fname))
     except CvBridgeError as e:
       rospy.loginfo("%s:CVBridge-err01>> %s" % ( script_name, e))
     return
@@ -107,7 +128,7 @@ def main():
   args = parser.parse_args(rospy.myargv()[1:])
 
   ## init dirs
-  rospy.loginfo("rs_pc_csv_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
+  rospy.loginfo("rs_ply_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")

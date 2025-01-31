@@ -83,7 +83,7 @@
     <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
     args="--file $(arg sav_path)"/>
 
-    <node name="cam_pc-cvs_extr" pkg="rs_extractor2" type="rs_pc-csv_extractor.py"
+    <node name="cam_ply_extr" pkg="rs_extractor2" type="rs_ply_extractor.py"
     args="-sp $(arg sav_path)"/>
 
     <node name="rob_digio_extr" pkg="rs_extractor2" type="baxter_digio_extractor.py"
