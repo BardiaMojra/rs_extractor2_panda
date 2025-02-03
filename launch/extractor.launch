@@ -29,14 +29,9 @@
     </include>
   </group>  -->
 
-<<<<<<< HEAD
   <group>
-=======
-
-
->>>>>>> 4eb34502e0ab45ff35640309110f92d493ee5527
     <!-- test config -->
-    <arg name="test_ID" default="test0X2_02" />
+    <arg name="test_ID" default="test_07" />
     <arg name="test_dir" value="/home/smerx/bag_out/"/>
     <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 
@@ -81,18 +76,18 @@
     <!-- <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" args="- -file $(arg sav_path)"/> -->
 
     <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
-    args="--file $(arg sav_path)"/>
-
-    <node name="cam_ply_extr" pkg="rs_extractor2" type="rs_ply_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="rob_digio_extr" pkg="rs_extractor2" type="baxter_digio_extractor.py"
+    <node name="cam_ply_extr" pkg="rs_extractor2" type="rs_pcd_extractor.py"
+    args="-sp $(arg sav_path)"/>
+
+    <node name="rob_digio_extr" pkg="rs_extractor2" type="rob_digio_extractor.py"
     args="-sp $(arg sav_path)"/>
 
     <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_jointstate_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_leftendpoint_state_extractor.py"
+    <node name="rob_leftendpoint_extr" pkg="rs_extractor2" type="rob_leftendpoint_state_extractor.py"
     args="-sp $(arg sav_path)"/>
 
 

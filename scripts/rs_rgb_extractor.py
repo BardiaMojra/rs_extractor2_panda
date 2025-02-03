@@ -28,6 +28,8 @@ class rs_rgb_Listener:
 
   def ImgRGBCallback(self, data):
     try:
+      timeold = datetime.now()
+
       cv_img = self.bridge.imgmsg_to_cv2(data, data.encoding)
       # pix = (data.width/2, data.height/2)
       # sys.stdout.write("%s: Depth at center(%d, %d): %f(mm)\n" % \
@@ -35,14 +37,16 @@ class rs_rgb_Listener:
       # sys.stdout.flush()
       # rospy.loginfo("%s: Depth at center(%d, %d): %f(mm)\n" % \
         # (self.topic, pix[0], pix[1], cv_img[pix[1], pix[0]]))
-      rospy.loginfo("info_03>> cv_img: %s", str(cv_img))
-      rospy.loginfo("info_04>> type(cv_img): %s", str(type(cv_img)))
-      rgb = np.array(cv_img)
-      rospy.loginfo("info_05>> rgb shape: %s", str(rgb.shape))
-      rospy.loginfo("info_05>> cv_img.header [seq:sec:nsec]: %s : %s : %s", \
-        str(data.header.seq), str(data.header.stamp.secs),str(data.header.stamp.nsecs))
+      # rospy.loginfo("info_03>> cv_img: %s", str(cv_img))
+      # rospy.loginfo("info_04>> type(cv_img): %s", str(type(cv_img)))
+      # rgb = np.array(cv_img)
+      # rospy.loginfo("info_05>> rgb shape: %s", str(rgb.shape))
+      rospy.loginfo("info_05>> cv_img.header [seq:sec:nsec]: %s : %s : %s - rostime: %s", \
+        str(data.header.seq), str(data.header.stamp.secs),str(data.header.stamp.nsecs), str(rospy.Time.now()))
+      stamp = str(rospy.Time.now()).zfill(20)
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
-        "_nsec-"+str(data.header.stamp.nsecs)
+              "_nsec-"+str(data.header.stamp.nsecs)+ \
+              "_rostime-"+stamp
       rospy.loginfo("info_06>> stamp: %s", stamp)
       fname = os.path.join(self.sav_path, "%s_%s" % (frametype, stamp))
       rospy.loginfo("info_07>> fname: %s", fname)
@@ -50,6 +54,8 @@ class rs_rgb_Listener:
       if sav_to_file_en:
         img.save(fname+".png")
         # np.savetxt(fname, rgb, delimiter=',', fmt='%s')
+      proctime = datetime.now() - timeold
+      rospy.loginfo("process time: %s" %  str( proctime ))
 
     except CvBridgeError as e:
       rospy.loginfo("err_01>> %s", e)

@@ -97,6 +97,7 @@ class rs_ply_Listener:
       pcd.save_pcd(fname, compression='binary_compressed')
       # pcd.save_pcd(fname)
       # df.to_csv(fname, index=False)
+
       proctime = datetime.now() - timeold
       rospy.loginfo("process time: %s" %  str( proctime ))
       # rospy.loginfo("df.head(): %s" % str( df.head() ))

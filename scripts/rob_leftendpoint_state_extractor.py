@@ -33,7 +33,7 @@ sav_to_file_en = True
 use_stamp_for_extraction_dir = True
 topic = "/robot/limb/left/endpoint_state"
 # sav_dir = "test01"
-frametype = "jointstate"
+frametype = "left_endpoint"
 # sav_pardir = "/home/smerx/bagfiles/out/"
 #script_path = __file__
 script_name = os.path.basename(__file__)
@@ -47,15 +47,17 @@ class baxter_jointstate_Listener:
 
   def jointstate_callback(self, jointstate_msg):
     try:
-      rospy.loginfo("%s:pc2callback-try>> successful" % script_name)
+      timeold = datetime.now()
+
       rospy.loginfo("%s:pc2callback-try>> JointState: %s" % (script_name, str(jointstate_msg)))
 
       rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
-      stamp = str(rospy.Time.now()).zfill(25)
+      stamp = str(rospy.Time.now()).zfill(20)
       # state = str(jointstate_msg.state).zfill(3)
-      # stamp = "seq-"+str(jointstate_msg.header.seq)+ \
-      #         "_sec-"+str(jointstate_msg.header.stamp.secs)+ \
-      #         "_nsec-"+str(jointstate_msg.header.stamp.nsecs)
+      stamp = "seq-"+str(jointstate_msg.header.seq)+ \
+              "_sec-"+str(jointstate_msg.header.stamp.secs)+ \
+              "_nsec-"+str(jointstate_msg.header.stamp.nsecs)+ \
+              "_rostime-"+stamp
 
       fname = os.path.join(self.sav_path, "%s_%s.txt" % (frametype, stamp))
       # rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
@@ -63,6 +65,9 @@ class baxter_jointstate_Listener:
       with open(fname, "w") as file:
         file.write(str(jointstate_msg))
         file.close()
+
+      proctime = datetime.now() - timeold
+      rospy.loginfo("process time: %s" %  str( proctime ))
     except CvBridgeError as e:
       rospy.loginfo("%s:CVBridge-err01>> %s" % ( script_name, e))
     return
