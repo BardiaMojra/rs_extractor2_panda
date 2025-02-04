@@ -13,7 +13,7 @@ import ros_numpy
 import argparse
 import os
 from datetime import datetime
-import pandas as pd
+# import pandas as pd
 # import pdb.pdb.set_trace as st
 from std_msgs.msg import String
 from baxter_core_msgs.msg import DigitalIOState
@@ -55,9 +55,12 @@ class baxter_dig_io_Listener:
       rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
       stamp = str(rospy.Time.now()).zfill(25)
       state = str(dio_msg.state).zfill(3)
+      stamp = str(rospy.Time.now()).zfill(20)
       # stamp = "seq-"+str(dio_msg.header.seq)+ \
       #         "_sec-"+str(dio_msg.header.stamp.secs)+ \
-      #         "_nsec-"+str(dio_msg.header.stamp.nsecs)
+      #         "_nsec-"+str(dio_msg.header.stamp.nsecs)+ \
+      #         "_rostime-"+stamp
+
 
       fname = os.path.join(self.sav_path, "%s_%s_%s.txt" % (frametype, stamp, state))
       # rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))

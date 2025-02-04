@@ -49,7 +49,7 @@ class baxter_jointstate_Listener:
       timeold = datetime.now()
 
       rospy.loginfo("%s:pc2callback-try>> successful" % script_name)
-      rospy.loginfo("%s:pc2callback-try>> JointState: %s" % (script_name, str(jointstate_msg)))
+      # rospy.loginfo("%s:pc2callback-try>> JointState: %s" % (script_name, str(jointstate_msg)))
 
       rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
       stamp = str(rospy.Time.now()).zfill(20)
@@ -64,6 +64,11 @@ class baxter_jointstate_Listener:
 
       with open(fname, "w") as file:
         file.write(str(jointstate_msg))
+        # file.write("header: " + str(jointstate_msg.header) + "\n")
+        # file.write("name: " + str(jointstate_msg.name) + "\n")
+        # file.write("position: " + str(jointstate_msg.position) + "\n")
+        # file.write("velocity: " + str(jointstate_msg.velocity) + "\n")
+        # file.write("effort: " + str(jointstate_msg.effort) + "\n")
         file.close()
 
       proctime = datetime.now() - timeold
