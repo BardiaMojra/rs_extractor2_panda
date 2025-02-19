@@ -31,7 +31,7 @@
 
   <group>
     <!-- test config -->
-    <arg name="test_ID" default="test_07" />
+    <arg name="test_ID" default="calib_003_02" />
     <arg name="test_dir" value="/home/smerx/bag_out/"/>
     <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 
@@ -78,7 +78,7 @@
     <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="cam_ply_extr" pkg="rs_extractor2" type="rs_pcd_extractor.py"
+    <node name="cam_pcd_extr" pkg="rs_extractor2" type="rs_pcd_extractor.py"
     args="-sp $(arg sav_path)"/>
 
     <node name="rob_digio_extr" pkg="rs_extractor2" type="rob_digio_extractor.py"
