@@ -75,19 +75,19 @@
 
     <!-- <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" args="- -file $(arg sav_path)"/> -->
 
-    <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
+    <node name="rgb_extr" pkg="rs_extractor2" type="rs_sync_rgb_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="cam_pcd_extr" pkg="rs_extractor2" type="rs_pcd_extractor.py"
+    <node name="cam_pcd_extr" pkg="rs_extractor2" type="rs_sync_pcd_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="rob_digio_extr" pkg="rs_extractor2" type="rob_digio_extractor.py"
+    <!-- <node name="rob_digio_extr" pkg="rs_extractor2" type="rob_digio_extractor.py"
+    args="-sp $(arg sav_path)"/> -->
+
+    <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_sync_jst_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_jointstate_extractor.py"
-    args="-sp $(arg sav_path)"/>
-
-    <node name="rob_leftendpoint_extr" pkg="rs_extractor2" type="rob_leftendpoint_state_extractor.py"
+    <node name="rob_leftendpoint_extr" pkg="rs_extractor2" type="rob_sync_lee_extractor.py"
     args="-sp $(arg sav_path)"/>
 
 
