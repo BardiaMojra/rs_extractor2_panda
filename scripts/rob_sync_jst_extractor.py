@@ -12,7 +12,7 @@ from cv_bridge import CvBridge, CvBridgeError
 ## config
 sav_to_file_en = True
 use_stamp_for_extraction_dir = True
-frametype = "jointstate"
+frametype = "jst"
 topic_jst = "/robot/joint_states"
 topic_dio = "/robot/digital_io/left_button_show/state"
 script_name = os.path.basename(__file__)

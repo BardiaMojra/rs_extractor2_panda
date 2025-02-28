@@ -12,7 +12,7 @@ from cv_bridge import CvBridge, CvBridgeError
 ## config
 sav_to_file_en = True
 use_stamp_for_extraction_dir = True
-frametype = "left_endpoint_st"
+frametype = "lee"
 topic_lee = "/robot/limb/left/endpoint_state"
 topic_dio = "/robot/digital_io/left_button_show/state"
 script_name = os.path.basename(__file__)
@@ -45,7 +45,7 @@ class baxter_lee_dio_Listener:
         self.dio_prev_state = self.dio_state
         timeold = datetime.now()
         stamp = str(self.cntr_keyframe).zfill(3) + \
-                "_sec-"+str(jointstate_msg.header.stamp.secs)+ \
+                "_seq-"+str(jointstate_msg.header.seq)+"_sec-"+str(jointstate_msg.header.stamp.secs)+ \
                 "_nsec-"+str(jointstate_msg.header.stamp.nsecs)
         fname = os.path.join(self.sav_path, "%s_%s.txt" % (frametype, stamp))
         with open(fname, "w") as file:
