@@ -12,9 +12,24 @@ import rospy
 import os
 import baxter_interface
 import numpy as np
+import struct
 
 
-# config
+from geometry_msgs.msg import (
+    PoseStamped,
+    Pose,
+    Point,
+    Quaternion,
+)
+from std_msgs.msg import Header
+
+from baxter_core_msgs.srv import (
+    SolvePositionIK,
+    SolvePositionIKRequest,
+)
+
+
+# --------------------------------------------------------------------- config
 limb = "left" # right or left
 speed = 0.3 # 0.0 to 1.0
 accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
@@ -22,6 +37,8 @@ node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
 post_wp_gen_sleep_secs = 10 # seconds
 waypoints_num = 100 # number of 6D waypoints
+loop = 0
+
 # waypoint boundaries
 x_min = 0
 x_max = 1
@@ -31,14 +48,12 @@ z_min = 0
 z_max = 1
 
 # ----------------------------------------------------- waypoint manager class
-class wpm(object): # waypoint manager
+class waypoint_manipulation_manager(object): # waypoint manager
   def __init__(self):
-    # Create baxter_interface limb instance
-    self._arm = limb
-    self._limb = baxter_interface.Limb(self._arm)
+    # ------------------------------------------- General
     self._speed = speed
     self._accuracy = accuracy
-    self._waypoints = list()
+    self.waypoints = list()
     self._x_min = x_min # boundaries (m meters)
     self._x_max = x_max
     self._y_min = y_min
@@ -46,16 +61,30 @@ class wpm(object): # waypoint manager
     self._z_min = z_min
     self._z_max = z_max
 
+    # ------------- Create baxter_interface limb instance
+    self._arm = limb
+    self._limb = baxter_interface.Limb(self._arm)
 
-    # Verify robot is enabled
+    # --------------------------  Verify robot is enabled
     print("Getting robot state... ")
     self._rs = baxter_interface.RobotEnable()
     self._init_state = self._rs.state().enabled
     print("Enabling robot... ")
     self._rs.enable()
 
-    # Create Navigator I/O
+    # -----------------------------  Create Navigator I/O
     self._navigator_io = baxter_interface.Navigator(self._arm)
+
+
+    # --------------------  create IK service client node
+    rospy.init_node("rsdk_ik_service_client")
+    self.ik_nodespace = "ExternalTools/" + limb \
+                        + "/PositionKinematicsNode/IKService"
+    self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
+    self.ikreq = SolvePositionIKRequest()
+
+
+
 
   def gen_waypoints(self):
     """
@@ -68,11 +97,11 @@ class wpm(object): # waypoint manager
     Ys = list()
     Zs = list()
     for i in range(waypoints_num):
-      # ---------------------  cartesian constraint
+      # ------------------------------  cartesian constraint
       x = np.random.uniform(x_min, x_max)
       y = np.random.uniform(y_min, y_max)
       z = np.random.uniform(z_min, z_max)
-      # ---------------------  radial constraint
+      # ---------------------------------  radial constraint
       # x = np.random.uniform(x_min, x_max)
       # y_max = math.sqrt( r**2 - x**2 )
       # y_min = -y_max
@@ -84,66 +113,131 @@ class wpm(object): # waypoint manager
       Ys.append(y)
       Zs.append(z)
     xyz = np.vstack((Xs,Ys,Zs)).transpose()
-    self._waypoints = xyz
+    self.waypoints = xyz
     # df = pd.DataFrame(df, columns=(['x','y','z']))
-    return self._waypoints
+    return self.waypoints
     # end of gen_waypoints()
 
 
-  def get_IK(self, waypoint):
+  def exec_wp(self, waypoint):
     """
     Computes inverse kinematics for a given 6D pose
     """
 
-    return IK
+    # create the ROS msg
+    hdr = Header(stamp=rospy.Time.now(), frame_id='base')
+    poses = {
+      'left': PoseStamped(
+        header=hdr,
+        pose=Pose(
+          position=Point(
+            x = waypoint[0],
+            y = waypoint[1],
+            z = waypoint[2],
+          ),
+          orientation=Quaternion(
+            x = waypoint[3],
+            y = waypoint[4],
+            z = waypoint[5],
+            w = waypoint[6],
+          ),
+        ),
+      ),
+      'right': PoseStamped(
+        header=hdr,
+        pose=Pose(
+          position=Point(
+            x = waypoint[0],
+            y = waypoint[1],
+            z = waypoint[2],
+          ),
+          orientation=Quaternion(
+            x = waypoint[3],
+            y = waypoint[4],
+            z = waypoint[5],
+            w = waypoint[6],
+          ),
+        ),
+      ),
+    }
 
-  def get_joint_angles(self, waypoints):
+
+    # ---------------------------- move end-effector
+    self.ikreq.pose_stamp.append(poses[limb])
+    try:
+      rospy.wait_for_service(self.ik_nodespace, 5.0)
+      resp = self.iksvc(self.ikreq)
+    except (rospy.ServiceException, rospy.ROSException), e:
+      rospy.logerr("Service call failed: %s" % (e,))
+      return 1
+
+    # Check if result valid, and type of seed ultimately used to get solution
+    # convert rospy's string representation of uint8[]'s to int's
+    resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
+                               resp.result_type)
+    if (resp_seeds[0] != resp.RESULT_INVALID):
+        seed_str = {
+                    self.ikreq.SEED_USER: 'User Provided Seed',
+                    self.ikreq.SEED_CURRENT: 'Current Joint Angles',
+                    self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
+                   }.get(resp_seeds[0], 'None')
+        print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
+              (seed_str,))
+        # Format solution into Limb API-compatible dictionary
+        limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
+        print("\nIK Joint Solution:\n %s", limb_joints)
+        print("------------------")
+        print("Response Message:\n %s", resp)
+    else:
+        print("INVALID POSE - No Valid Joint Solution Found.")
+    return
+    # end of exec_wp()
+
+
+  def exec_all_wps(self, waypoints):
     """
     Computes joint angles for a given list of 6D poses
     """
     joint_angles = list()
     for waypoint in waypoints:
-      joint_angles.append(self.get_IK(waypoint))
-    return joint_angles
+      self.exec_wp(waypoint)
+
+    return
 
   def exec_traj(self):
+    """
+    Loops playback of recorded joint position waypoints until program is
+    exited
+    """
+    rospy.sleep(1.0)
 
+    rospy.loginfo("[%s]:Waypoint execution started.\n" % (script_name))
+    print("  Press Ctrl-C to stop...")
 
-    def playback(self):
-        """
-        Loops playback of recorded joint position waypoints until program is
-        exited
-        """
-        rospy.sleep(1.0)
+    # Set joint position speed ratio for execution
+    self._limb.set_joint_position_speed(self._speed)
 
-        rospy.loginfo("Waypoint Playback Started")
-        print("  Press Ctrl-C to stop...")
+    # Loop until program is exited
+    while not rospy.is_shutdown():
+      loop += 1
+      print("Waypoint playback loop #%d " % (loop,))
+      for waypoint in self.waypoints:
+        if rospy.is_shutdown():
+          break
+        self._limb.move_to_joint_positions(waypoint, timeout=20.0,
+                                            threshold=self._accuracy)
+      # Sleep for a few seconds between playback loops
+      rospy.sleep(3.0)
 
-        # Set joint position speed ratio for execution
-        self._limb.set_joint_position_speed(self._speed)
+    # Set joint position speed back to default
+    self._limb.set_joint_position_speed(0.3)
 
-        # Loop until program is exited
-        loop = 0
-        while not rospy.is_shutdown():
-            loop += 1
-            print("Waypoint playback loop #%d " % (loop,))
-            for waypoint in self._waypoints:
-                if rospy.is_shutdown():
-                    break
-                self._limb.move_to_joint_positions(waypoint, timeout=20.0,
-                                                   threshold=self._accuracy)
-            # Sleep for a few seconds between playback loops
-            rospy.sleep(3.0)
-
-        # Set joint position speed back to default
-        self._limb.set_joint_position_speed(0.3)
-
-    def clean_shutdown(self):
-        print("\nExiting example...")
-        if not self._init_state:
-            print("Disabling robot...")
-            self._rs.disable()
-        return True
+  def clean_shutdown(self):
+      print("\nExiting example...")
+      if not self._init_state:
+          print("Disabling robot...")
+          self._rs.disable()
+      return True
 
 
 
@@ -153,9 +247,8 @@ def main():
 
   rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
 
-  waypoints = wpm()
-  waypoints.gen_waypoints()
-  waypoints.get_joint_angles(waypoints._waypoints)
+  manipulator = waypoint_manipulation_manager()
+  manipulator.gen_waypoints()
 
   rospy.loginfo("[%s]:Generated %s waypoints and joint angles successfully. \
     In %s seconds will begin arm movement.\n" % (script_name, waypoints_num, \
@@ -163,17 +256,23 @@ def main():
 
   rospy.sleep(post_wp_gen_sleep_secs)
 
-  waypoints.exec_traj()
+  # manipulaor.gen_traj()
+  manipulator.exec_all_wps(manipulator.waypoints)
+  manipulator.exec_traj()
 
   rospy.loginfo("[%s]: Node initialized successfully." % script_name)
-    waypoints = Waypoints(args.limb, args.speed, args.accuracy)
+  # manipulator = Waypoints(args.limb, args.speed, args.accuracy)
 
-    # Register clean shutdown
-    rospy.on_shutdown(waypoints.clean_shutdown)
 
-    # Begin example program
-    waypoints.record()
-    waypoints.playback()
+  # Begin example program
+  manipulator.record()
+  manipulator.playback()
+
+  # Register clean shutdown
+  rospy.on_shutdown(manipulator.clean_shutdown)
+
+
+
 
 if __name__ == '__main__':
     main()
