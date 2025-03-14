@@ -193,35 +193,39 @@ class waypoint_manipulation_manager(object): # waypoint manager
     print("ee pose: %s" % str(poses))
 
     # ---------------------------- move end-effector
-    self.ikreq.pose_stamp.append(poses[limb])
+    # self.ikreq.pose_stamp = []
+    # self.ikreq.pose_stamp.append(poses[limb])
+    self.ikreq.pose_stamp = [poses[limb]]
     try:
       rospy.wait_for_service(self.ik_nodespace, 5.0)
       resp = self.iksvc(self.ikreq)
 
       print("try:")
-      # print(" IK resp: %s" % str(resp))
+      print(" IK resp: %s" % str(resp))
       IK_jointangles_names = resp.joints[0].name
       # pdb.set_trace()
       IK_jointangles = resp.joints[0].position
       IK_solValid = resp.isValid
 
-      print("IK solution: joint names: %s" % str(IK_jointangles_names))
-      print("IK solution: joint angles: %s" % str(IK_jointangles))
-      print("IK solution: valid: %s" % str(IK_solValid))
+      # print("IK solution: joint names: %s" % str(IK_jointangles_names))
+      # print("IK solution: joint angles: %s" % str(IK_jointangles))
+      # print("IK solution: valid: %s" % str(IK_solValid))
 
 
-      pdb.set_trace()
+      # pdb.set_trace()
 
-      print("Move to: joint angles: %s" % str(IK_jointangles))
+      print("\n\nMove to: joint angles: %s" % str(IK_jointangles))
 
       # Set joint position speed ratio for execution
       self._limb.set_joint_position_speed(self._speed)
 
-      self._limb.move_to_joint_positions(resp, timeout=20.0,
+      limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
+      self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
                                             threshold=self._accuracy)
 
+      print("MOVED???\n\n\n")
 
-      pdb.set_trace()
+      # pdb.set_trace()
 
       #
 
