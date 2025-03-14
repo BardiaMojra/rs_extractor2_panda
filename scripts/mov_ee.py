@@ -1,4 +1,6 @@
 #!/usr/bin/env python
+
+
 """
   Baxter move end effector to 6d pose and computer inverse kinematics
   automatically.
@@ -13,6 +15,9 @@ import os
 import baxter_interface
 import numpy as np
 import struct
+
+
+import pdb
 
 
 from geometry_msgs.msg import (
@@ -35,17 +40,26 @@ speed = 0.3 # 0.0 to 1.0
 accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
-post_wp_gen_sleep_secs = 10 # seconds
+post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
 loop = 0
+waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
 
-# waypoint boundaries
+# ------------------------------------------------ gripper orientation - fixed
+rot_x =-0.583028843698
+rot_y = 0.407520456862
+rot_z = 0.269104916197
+rot_w = 0.649297303809
+
+
+# -------------------------------------------------------- waypoint boundaries
 x_min = 0
 x_max = 1
 y_min = 0
 y_max = 1
 z_min = 0
 z_max = 1
+
 
 # ----------------------------------------------------- waypoint manager class
 class waypoint_manipulation_manager(object): # waypoint manager
@@ -60,6 +74,10 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._y_max = y_max
     self._z_min = z_min
     self._z_max = z_max
+
+
+    # ------------- init mov_ee node
+
 
     # ------------- Create baxter_interface limb instance
     self._arm = limb
@@ -77,7 +95,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
     # --------------------  create IK service client node
-    rospy.init_node("rsdk_ik_service_client")
+    # rospy.init_node("rsdk_ik_service_client")
     self.ik_nodespace = "ExternalTools/" + limb \
                         + "/PositionKinematicsNode/IKService"
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
@@ -85,6 +103,17 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
 
+  def load_waypoints(self):
+
+    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
+    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+    xyzxyzw = np.hstack((xyz, xyzw))
+    # print("load_waypoints(): xyz: %s:" % xyz )
+    # print("load_waypoints(): xyzw: %s:" % xyzw )
+    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+    # pdb.set_trace()
+    self.waypoints = xyzxyzw
+    return self.waypoints
 
   def gen_waypoints(self):
     """
@@ -136,39 +165,75 @@ class waypoint_manipulation_manager(object): # waypoint manager
             z = waypoint[2],
           ),
           orientation=Quaternion(
-            x = waypoint[3],
-            y = waypoint[4],
-            z = waypoint[5],
-            w = waypoint[6],
+            x = rot_x, #waypoint[3],
+            y = rot_y, #waypoint[4],
+            z = rot_z, #waypoint[5],
+            w = rot_w, #waypoint[6],
           ),
         ),
       ),
-      'right': PoseStamped(
-        header=hdr,
-        pose=Pose(
-          position=Point(
-            x = waypoint[0],
-            y = waypoint[1],
-            z = waypoint[2],
-          ),
-          orientation=Quaternion(
-            x = waypoint[3],
-            y = waypoint[4],
-            z = waypoint[5],
-            w = waypoint[6],
-          ),
-        ),
-      ),
+      # 'right': PoseStamped(
+      #   header=hdr,
+      #   pose=Pose(
+      #     position=Point(
+      #       x = waypoint[0],
+      #       y = waypoint[1],
+      #       z = waypoint[2],
+      #     ),
+      #     orientation=Quaternion(
+      #       x = rot_x, #waypoint[3],
+      #       y = rot_y, #waypoint[4],
+      #       z = rot_z, #waypoint[5],
+      #       w = rot_w, #waypoint[6],
+      #     ),
+      #   ),
+      # ),
     }
 
+    print("ee pose: %s" % str(poses))
 
     # ---------------------------- move end-effector
     self.ikreq.pose_stamp.append(poses[limb])
     try:
       rospy.wait_for_service(self.ik_nodespace, 5.0)
       resp = self.iksvc(self.ikreq)
+
+      print("try:")
+      # print(" IK resp: %s" % str(resp))
+      IK_jointangles_names = resp.joints[0].name
+      # pdb.set_trace()
+      IK_jointangles = resp.joints[0].position
+      IK_solValid = resp.isValid
+
+      print("IK solution: joint names: %s" % str(IK_jointangles_names))
+      print("IK solution: joint angles: %s" % str(IK_jointangles))
+      print("IK solution: valid: %s" % str(IK_solValid))
+
+
+      pdb.set_trace()
+
+      print("Move to: joint angles: %s" % str(IK_jointangles))
+
+      # Set joint position speed ratio for execution
+      self._limb.set_joint_position_speed(self._speed)
+
+      self._limb.move_to_joint_positions(resp, timeout=20.0,
+                                            threshold=self._accuracy)
+
+
+      pdb.set_trace()
+
+      #
+
     except (rospy.ServiceException, rospy.ROSException), e:
       rospy.logerr("Service call failed: %s" % (e,))
+      print("except: %s", e)
+      print("except: %s", rospy.ServiceException)
+      print("except: %s", rospy.ROSException)
+
+
+
+
       return 1
 
     # Check if result valid, and type of seed ultimately used to get solution
@@ -176,20 +241,23 @@ class waypoint_manipulation_manager(object): # waypoint manager
     resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
                                resp.result_type)
     if (resp_seeds[0] != resp.RESULT_INVALID):
-        seed_str = {
-                    self.ikreq.SEED_USER: 'User Provided Seed',
-                    self.ikreq.SEED_CURRENT: 'Current Joint Angles',
-                    self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
-                   }.get(resp_seeds[0], 'None')
-        print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
-              (seed_str,))
-        # Format solution into Limb API-compatible dictionary
-        limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-        print("\nIK Joint Solution:\n %s", limb_joints)
-        print("------------------")
-        print("Response Message:\n %s", resp)
+
+      print("IK valid: %s" % str(IK_solValid))
+
+      seed_str = {
+                  self.ikreq.SEED_USER: 'User Provided Seed',
+                  self.ikreq.SEED_CURRENT: 'Current Joint Angles',
+                  self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
+                  }.get(resp_seeds[0], 'None')
+      print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
+            (seed_str,))
+      # Format solution into Limb API-compatible dictionary
+      limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
+      print("\nIK Joint Solution:\n %s", limb_joints)
+      print("------------------")
+      print("Response Message:\n %s", resp)
     else:
-        print("INVALID POSE - No Valid Joint Solution Found.")
+      print("INVALID POSE - No Valid Joint Solution Found.")
     return
     # end of exec_wp()
 
@@ -246,12 +314,16 @@ def main():
 
 
   rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
-
+  rospy.init_node(node_name, anonymous=True)
   manipulator = waypoint_manipulation_manager()
-  manipulator.gen_waypoints()
+
+  # manipulator.gen_waypoints()
+  manipulator.load_waypoints()
+
+
 
   rospy.loginfo("[%s]:Generated %s waypoints and joint angles successfully. \
-    In %s seconds will begin arm movement.\n" % (script_name, waypoints_num, \
+    \n In %s seconds will begin arm movement.\n" % (script_name, waypoints_num, \
       post_wp_gen_sleep_secs))
 
   rospy.sleep(post_wp_gen_sleep_secs)
@@ -269,6 +341,7 @@ def main():
   manipulator.playback()
 
   # Register clean shutdown
+  manipulator.clean_shutdown()
   rospy.on_shutdown(manipulator.clean_shutdown)
 
 
