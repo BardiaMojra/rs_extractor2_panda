@@ -341,8 +341,8 @@ def main():
 
 
   # Begin example program
-  manipulator.record()
-  manipulator.playback()
+  # manipulator.record()
+  # manipulator.playback()
 
   # Register clean shutdown
   manipulator.clean_shutdown()
