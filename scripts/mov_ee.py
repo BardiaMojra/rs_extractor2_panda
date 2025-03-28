@@ -305,11 +305,11 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._limb.set_joint_position_speed(0.3)
 
   def clean_shutdown(self):
-      print("\nExiting example...")
-      if not self._init_state:
-          print("Disabling robot...")
-          self._rs.disable()
-      return True
+    print("\nExiting example...")
+    if not self._init_state:
+      print("Disabling robot...")
+      self._rs.disable()
+    return True
 
 
 
@@ -345,7 +345,7 @@ def main():
   # manipulator.playback()
 
   # Register clean shutdown
-  manipulator.clean_shutdown()
+  # manipulator.clean_shutdown()
   rospy.on_shutdown(manipulator.clean_shutdown)
 
 
