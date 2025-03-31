@@ -21,12 +21,34 @@ file = 'kwps_001.txt'
 
 
 
-# ---------------------------------------------------------------- routines
 
+
+
+# ---------------------------------------------------------------- routines
+def crop_pointcloud(x, y, z, rgb):
+  xn = list()
+  yn = list()
+  zn = list()
+  rgbn = list()
+
+  for i in range(0, x.shape[0]):
+    if x[i] < x_max and x[i] > x_min and \
+       y[i] < y_max and y[i] > y_min and \
+       z[i] < z_max and z[i] > z_min:
+    # if z[i] < z_max:
+      xn.append(x[i])
+      yn.append(y[i])
+      zn.append(z[i])
+      rgbn.append(rgb[i])
+  xn = np.array(xn)
+  yn = np.array(yn)
+  zn = np.array(zn)
+  rgbn = np.array(rgbn)
+  return xn, yn, zn, rgbn
 
 
 def get_rgb_int(rgb_set):
-  rbg_list = list()
+  rgb_list = list()
   for rgb in rgb_set:
     rgb_int = struct.unpack('I', struct.pack('f', rgb))[0]
     r_int = (rgb_int >> 16) & 0xff
@@ -35,8 +57,8 @@ def get_rgb_int(rgb_set):
     r = r_int / 255.0
     g = g_int / 255.0
     b = b_int / 255.0
-    rbg_list.append([r,g,b])
-  return np.array(rbg_list)
+    rgb_list.append([r,g,b])
+  return np.array(rgb_list)
   # end of get_rgb()
 
 
@@ -65,20 +87,24 @@ def rot_xyz(xn, yn, zn, angles_deg, rot_order='xyz'):
 
 def main():
   filepath = os.path.join(inDir, file)
-  pcd = pypcd.PointCloud.from_path(filepath)
-  # Extract x, y, and z coordinates
-  x = pcd.pc_data['x']
-  y = pcd.pc_data['y']
-  z = pcd.pc_data['z']
-  rgb = pcd.pc_data['rgb']
-  x, y, z, rgb = crop_pointcloud(x, y, z, rgb)
+
+  kwps = np.loadtxt(filepath, delimiter=',')
+  pdb.pdb.set_trace()
+
+  x = kwps[:, 0]
+  y = kwps[:, 1]
+  z = kwps[:, 2]
+
+  # pdb.pdb.set_trace()
+
+  # x, y, z, rgb = crop_pointcloud(x, y, z, rgb)
   # x, y, z  = rot_xyz(x, y, z, rot_angles_xyz)
   # pdb.pdb.set_trace()
-  rgb = get_rgb_int(rgb)
+  # rgb = get_rgb_int(rgb)
   # pdb.pdb.set_trace()
   fig = plt.figure()  # ------------------------------------ Create a 3D plot
   ax = fig.add_subplot(111, projection='3d')
-  ax.scatter(x, y, z, c=rgb, marker='.')
+  ax.scatter(x, y, z, marker='.')
   ax.set_xlabel('X')
   ax.set_ylabel('Y')
   ax.set_zlabel('Z')
