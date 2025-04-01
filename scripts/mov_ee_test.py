@@ -10,12 +10,18 @@
 import argparse
 from pyexpat.errors import XML_ERROR_INCOMPLETE_PE
 import sys
+import moveit
+import moveit_commander.roscpp_initializer
 import rospy
 import os
 import baxter_interface
 import numpy as np
 import struct
 
+import moveit_commander
+import moveit_msgs.msg
+from geometry_msgs.msg import Pose
+from std_msgs.msg import String
 
 import pdb
 
@@ -346,6 +352,28 @@ class waypoint_manipulation_manager(object): # waypoint manager
     return True
 
   def moveit_planner(self, waypoints):
+    pdb.set_trace()
+    moveit_commander.roscpp_initialize([])
+    rospy.init_node('baxter_left_arm_moveit', anonymous=True)
+    left_arm = moveit_commander.MoveGroupCommander("left_arm")
+
+    for waypoint in waypoints:
+      # Create a Pose object
+      pose = Pose()
+      pose.position.x = waypoint[0]
+      pose.position.y = waypoint[1]
+      pose.position.z = waypoint[2]
+      pose.orientation.x = waypoint[3]
+      pose.orientation.y = waypoint[4]
+      pose.orientation.z = waypoint[5]
+      pose.orientation.w = waypoint[6]
+
+      # Set the target pose
+      left_arm.set_pose_target(pose)
+
+      # Plan and execute the motion
+      plan = left_arm.plan()
+      left_arm.execute(plan, wait=True)
 
 
 
