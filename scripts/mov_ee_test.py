@@ -35,27 +35,15 @@ from baxter_core_msgs.srv import (
 
 
 # ----------------------- test waypoints
-# test 01
-loop = 5
+# test 05 - center right - center left
+# bags/test_005_cr-cl_r001.bag
+test_loop = 5
 test_waypoints = np.array([
-[0.467657276182, 1.03632715358, 0.562434023692], # - center center
-[0.467657276182, 1.30792926588, 0.562434023692], # - forward center
-[0.467657276182, 1.03632715358, 0.562434023692], # - center center
-[0.467657276182,0.914465042312, 0.562434023692]  # - back center
+[0.803924448319,  1.03632715358, 0.562434023692], # - center right
+[0.467657276182,  1.03632715358, 0.562434023692], # - center center
+[0.2304877330377, 1.03632715358, 0.562434023692], # - center left
+[0.467657276182,  1.03632715358, 0.562434023692] # - center center
 ])
-
-# test 02
-loop = 5
-test_waypoints = np.array([
-[0.467657276182, 1.03632715358, 0.562434023692], # - center center
-[0.467657276182,0.914465042312, 0.562434023692], # - back center
-[0.410449152567, 1.03009206269, 0.849581371762], # - back center top
-[0.467657276182,0.914465042312, 0.562434023692], # - back center
-[0.481579258436, 1.01909620343, 0.178372998695], # - back center bottom
-[0.467657276182,0.914465042312, 0.562434023692], # - back center
-[0.467657276182, 1.03632715358, 0.562434023692], # - center center
-])
-
 
 
 # --------------------------------------------------------------------- config
@@ -129,9 +117,24 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.ikreq = SolvePositionIKRequest()
 
 
+  def load_test_waypoints(self):
+
+    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
+    xyz = np.array(test_waypoints)
+
+    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+    xyzxyzw = np.hstack((xyz, xyzw))
+    # print("load_waypoints(): xyz: %s:" % xyz )
+    # print("load_waypoints(): xyzw: %s:" % xyzw )
+    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+    new_xyzxyzw = xyzxyzw
+    for i in range(test_loop-1):
+      new_xyzxyzw = np.vstack((new_xyzxyzw, xyzxyzw))
+    self.waypoints = new_xyzxyzw
+    # pdb.set_trace()
+    return self.waypoints
 
   def load_waypoints(self):
-
     xyz = np.loadtxt(waypoints_npfile, delimiter=",")
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
@@ -318,9 +321,13 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # Loop until program is exited
     while not rospy.is_shutdown():
-      loop += 1
-      print("Waypoint playback loop #%d " % (loop,))
+      # loop = 0
+      # while loop < test_loop:
+      #   loop += 1
+        # print("Waypoint playback loop #%d " % (loop,))
       for waypoint in self.waypoints:
+        # pdb.set_trace()
+
         if rospy.is_shutdown():
           break
         self._limb.move_to_joint_positions(waypoint, timeout=20.0,
@@ -338,6 +345,15 @@ class waypoint_manipulation_manager(object): # waypoint manager
       self._rs.disable()
     return True
 
+  def moveit_planner(self, waypoints):
+
+
+
+
+    return # end of moveit_planner()
+
+  manipulator.moveit_planner(manipulator.waypoints)
+
 
 
 
@@ -349,7 +365,8 @@ def main():
   manipulator = waypoint_manipulation_manager()
 
   # manipulator.gen_waypoints()
-  manipulator.load_waypoints()
+  # manipulator.load_waypoints()
+  manipulator.load_test_waypoints()
 
 
 
@@ -360,8 +377,9 @@ def main():
   rospy.sleep(post_wp_gen_sleep_secs)
 
   # manipulaor.gen_traj()
-  manipulator.exec_all_wps(manipulator.waypoints)
-  manipulator.exec_traj()
+  # manipulator.exec_all_wps(manipulator.waypoints)
+  manipulator.moveit_planner(manipulator.waypoints)
+  # manipulator.exec_traj()
 
   rospy.loginfo("[%s]: Node initialized successfully." % script_name)
   # manipulator = Waypoints(args.limb, args.speed, args.accuracy)

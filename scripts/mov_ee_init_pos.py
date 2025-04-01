@@ -44,6 +44,7 @@ post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
 loop_lim = 0
 waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
+init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
 # ------------------------------------------------ gripper orientation - fixed
 rot_x =-0.583028843698
@@ -102,9 +103,32 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.ikreq = SolvePositionIKRequest()
 
 
+  def load_init_pose_fromVar(self):
+    xyz = np.array(init_pose_xyz)
+    xyz = xyz.reshape(1,-1)
+    # pdb.set_trace()
 
-  def load_init_pose(self):
+    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+    xyzxyzw = np.hstack((xyz, xyzw))
+    # print("load_waypoints(): xyz: %s:" % xyz )
+    # print("load_waypoints(): xyzw: %s:" % xyzw )
+    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+    # pdb.set_trace()
+    self.waypoints = xyzxyzw.transpose()
+    return self.waypoints
 
+  def load_waypoints(self):
+    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
+    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+    xyzxyzw = np.hstack((xyz, xyzw))
+    # print("load_waypoints(): xyz: %s:" % xyz )
+    # print("load_waypoints(): xyzw: %s:" % xyzw )
+    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+    # pdb.set_trace()
+    self.waypoints = xyzxyzw
+    return self.waypoints
+
+  def load_init_pose_fromFile(self):
     xyz = np.loadtxt(waypoints_npfile, delimiter=",")
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
@@ -306,10 +330,13 @@ class waypoint_manipulation_manager(object): # waypoint manager
     while not rospy.is_shutdown():
       loop_cntr += 1
       print("Waypoint playback loop #%d " % (loop_cntr,))
-      for waypoint in self.waypoints:
-        if rospy.is_shutdown():
-          break
-        self._limb.move_to_joint_positions(waypoint, timeout=20.0,
+      # for waypoint in self.waypoints:
+      if rospy.is_shutdown():
+        break
+
+      # pdb.set_trace()
+
+      self._limb.move_to_joint_positions(self.waypoints, timeout=20.0,
                                             threshold=self._accuracy)
       # Sleep for a few seconds between playback loops
       rospy.sleep(3.0)
@@ -336,7 +363,9 @@ def main():
 
   # manipulator.gen_waypoints()
   # manipulator.load_waypoints()
-  manipulator.load_init_pose()
+  # manipulator.load_init_pose_fromFile()
+  # pdb.set_trace()
+  manipulator.load_init_pose_fromVar()
 
 
 
@@ -350,7 +379,7 @@ def main():
   # manipulator.exec_all_wps(manipulator.waypoints)
   manipulator.exec_wp(manipulator.waypoints)
 
-  manipulator.exec_traj()
+  # manipulator.exec_traj()
 
   rospy.loginfo("[%s]: Node initialized successfully." % script_name)
   # manipulator = Waypoints(args.limb, args.speed, args.accuracy)
