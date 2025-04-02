@@ -18,6 +18,10 @@ import baxter_interface
 import numpy as np
 import struct
 
+# interpolation
+from scipy.interpolate import RegularGridInterpolator
+
+# moveit
 import moveit_commander
 import moveit_msgs.msg
 from geometry_msgs.msg import Pose
@@ -50,6 +54,18 @@ test_waypoints = np.array([
 [0.2304877330377, 1.03632715358, 0.562434023692], # - center left
 [0.467657276182,  1.03632715358, 0.562434023692] # - center center
 ])
+
+# key waypoints interpolation config
+xGrid_min = 0
+xGrid_max = 1
+xGrid_lattices = 200
+yGrid_min = .5
+yGrid_max = 1.5
+yGrid_lattices = 200
+zGrid_min = 0
+zGrid_max = 1
+zGrid_lattices = 200
+
 
 
 # --------------------------------------------------------------------- config
@@ -123,16 +139,28 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.ikreq = SolvePositionIKRequest()
 
 
-  def load_test_waypoints(self):
 
-    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
+  def interpolate_waypoints(self, xyz):
+
+
+    x = np.linspace(xGrid_min, xGrid_max, xGrid_lattices)
+    y = np.linspace(yGrid_min, yGrid_max, yGrid_lattices)
+    z = np.linspace(zGrid_min, zGrid_max, zGrid_lattices)
+    xGrid, yGrid, zGrid = np.meshgrid(x, y, z, indexing='ij', sparse=True)
+    xyz_interp = RegularGridInterpolator((x, y, z), xyz)
+
+
+    pdb.set_trace()
+
+
+    return xyz_interp
+
+  def load_test_waypoints(self):
     xyz = np.array(test_waypoints)
+    xyz = self.interpolate_waypoints(xyz)
 
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
     new_xyzxyzw = xyzxyzw
     for i in range(test_loop-1):
       new_xyzxyzw = np.vstack((new_xyzxyzw, xyzxyzw))
