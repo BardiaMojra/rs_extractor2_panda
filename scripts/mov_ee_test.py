@@ -354,7 +354,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
   def moveit_planner(self, waypoints):
     pdb.set_trace()
     moveit_commander.roscpp_initialize([])
-    rospy.init_node('baxter_left_arm_moveit', anonymous=True)
+    # rospy.init_node('baxter_left_arm_moveit', anonymous=True)
     left_arm = moveit_commander.MoveGroupCommander("left_arm")
 
     for waypoint in waypoints:
@@ -368,6 +368,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
       pose.orientation.z = waypoint[5]
       pose.orientation.w = waypoint[6]
 
+      left_arm.set_goal_position_tolerance(.1)
       # Set the target pose
       left_arm.set_pose_target(pose)
 
@@ -376,13 +377,35 @@ class waypoint_manipulation_manager(object): # waypoint manager
       left_arm.execute(plan, wait=True)
 
 
-
-
     return # end of moveit_planner()
 
-  manipulator.moveit_planner(manipulator.waypoints)
-
-
+  def moveit_planner_02(self, waypoints):
+    moveit_commander.roscpp_initialize([])
+    rospy.init_node('move_group_python_interface_tutorial', anonymous=True)
+    robot = moveit_commander.RobotCommander()
+    scene = moveit_commander.PlanningSceneInterface()
+    group_name = "left_arm"
+    left_arm = moveit_commander.MoveGroupCommander(group_name)
+    display_trajectory_publisher = rospy.Publisher('/move_group/display_planned_path', moveit_msgs.msg.DisplayTrajectory, queue_size=20)
+    for waypoint in waypoints:
+      current_state = left_arm.get_current_state()
+      # Create a Pose object
+      pose = Pose()
+      pose.position.x = waypoint[0]
+      pose.position.y = waypoint[1]
+      pose.position.z = waypoint[2]
+      pose.orientation.x = waypoint[3]
+      pose.orientation.y = waypoint[4]
+      pose.orientation.z = waypoint[5]
+      pose.orientation.w = waypoint[6]
+      left_arm.set_goal_position_tolerance(.1)
+      left_arm.set_pose_target(pose)
+      # Plan and execute
+      plan = left_arm.go(wait=True)
+    left_arm.stop()
+    left_arm.clear_pose_targets()
+    moveit_commander.roscpp_shutdown()
+    return # end of moveit_planner_02()
 
 
 def main():
@@ -405,8 +428,8 @@ def main():
   rospy.sleep(post_wp_gen_sleep_secs)
 
   # manipulaor.gen_traj()
-  # manipulator.exec_all_wps(manipulator.waypoints)
-  manipulator.moveit_planner(manipulator.waypoints)
+  manipulator.exec_all_wps(manipulator.waypoints)
+  # manipulator.moveit_planner(manipulator.waypoints)
   # manipulator.exec_traj()
 
   rospy.loginfo("[%s]: Node initialized successfully." % script_name)
