@@ -16,6 +16,7 @@ import os
 import baxter_interface
 import numpy as np
 import struct
+from mpl_toolkits.mplot3d import Axes3D
 
 # interpolation
 from scipy.interpolate import RegularGridInterpolator
@@ -332,7 +333,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
     joint_angles = list()
     for waypoint in waypoints:
       self.exec_wp(waypoint)
-
     return
 
   def exec_traj(self):
