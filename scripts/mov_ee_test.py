@@ -10,8 +10,7 @@
 import argparse
 from pyexpat.errors import XML_ERROR_INCOMPLETE_PE
 import sys
-import moveit
-import moveit_commander.roscpp_initializer
+import matplotlib.pyplot as plt
 import rospy
 import os
 import baxter_interface
@@ -26,6 +25,8 @@ import moveit_commander
 import moveit_msgs.msg
 from geometry_msgs.msg import Pose
 from std_msgs.msg import String
+import moveit
+import moveit_commander.roscpp_initializer
 
 import pdb
 
@@ -47,24 +48,26 @@ from baxter_core_msgs.srv import (
 # ----------------------- test waypoints
 # test 05 - center right - center left
 # bags/test_005_cr-cl_r001.bag
+lattice_pts = 10
 test_loop = 5
 test_waypoints = np.array([
 [0.803924448319,  1.03632715358, 0.562434023692], # - center right
-[0.467657276182,  1.03632715358, 0.562434023692], # - center center
 [0.2304877330377, 1.03632715358, 0.562434023692], # - center left
-[0.467657276182,  1.03632715358, 0.562434023692] # - center center
 ])
+wps_a = test_waypoints[0,:]
+wps_b = test_waypoints[1,:]
+
 
 # key waypoints interpolation config
 xGrid_min = 0
 xGrid_max = 1
-xGrid_lattices = 200
+xGrid_lattices = lattice_pts
 yGrid_min = .5
 yGrid_max = 1.5
-yGrid_lattices = 200
+yGrid_lattices = lattice_pts
 zGrid_min = 0
 zGrid_max = 1
-zGrid_lattices = 200
+zGrid_lattices = lattice_pts
 
 
 
@@ -111,26 +114,21 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._y_max = y_max
     self._z_min = z_min
     self._z_max = z_max
-
-
+    self.wp_a = wps_a
+    self.wp_b = wps_b
+    self.lattice_pts = lattice_pts
     # ------------- init mov_ee node
-
-
     # ------------- Create baxter_interface limb instance
     self._arm = limb
     self._limb = baxter_interface.Limb(self._arm)
-
     # --------------------------  Verify robot is enabled
     print("Getting robot state... ")
     self._rs = baxter_interface.RobotEnable()
     self._init_state = self._rs.state().enabled
     print("Enabling robot... ")
     self._rs.enable()
-
     # -----------------------------  Create Navigator I/O
     self._navigator_io = baxter_interface.Navigator(self._arm)
-
-
     # --------------------  create IK service client node
     # rospy.init_node("rsdk_ik_service_client")
     self.ik_nodespace = "ExternalTools/" + limb \
@@ -138,21 +136,42 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
+  def plot_scatter_2traj_3d(self, x1, y1, z1, x2, y2, z2, rgb1='red', rgb2='blue'):
+    fig = plt.figure()  # ------------------------------------ Create a 3D plot
+    ax = fig.add_subplot(111, projection='3d')
+    ax.scatter(x1, y1, z1, c=rgb1 ,marker='.')
+    ax.scatter(x2, y2, z2, c=rgb2 ,marker='.')
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    ax.set_aspect('equal', 'box')
+    ax.set_title("trajectory")
+    ax.legend(['forward', 'backward'])
+    plt.show()
+    return
 
+  def traj_lin_wps(self, xyz1, xyz2, lattice_pts, plot=False):
+    x1 = np.linspace(xyz1[0], xyz2[0], lattice_pts)
+    y1 = np.linspace(xyz1[1], xyz2[1], lattice_pts)
+    z1 = np.linspace(xyz1[2], xyz2[2], lattice_pts)
+    x2 = np.linspace(xyz2[0], xyz1[0], lattice_pts)
+    y2 = np.linspace(xyz2[1], xyz1[1], lattice_pts)
+    z2 = np.linspace(xyz2[2], xyz1[2], lattice_pts)
+    if plot:
+      self.plot_scatter_2traj_3d(x1, y1, z1, x2, y2, z2)
+    xyz1_interp = np.vstack((x1, y1, z1))
+    xyz2_interp = np.vstack((x2, y2, z2))
+    self.traj = np.vstack((xyz1_interp.T, xyz2_interp.T))
+    # pdb.set_trace()
+    return self.traj
 
   def interpolate_waypoints(self, xyz):
-
-
     x = np.linspace(xGrid_min, xGrid_max, xGrid_lattices)
     y = np.linspace(yGrid_min, yGrid_max, yGrid_lattices)
     z = np.linspace(zGrid_min, zGrid_max, zGrid_lattices)
     xGrid, yGrid, zGrid = np.meshgrid(x, y, z, indexing='ij', sparse=True)
     xyz_interp = RegularGridInterpolator((x, y, z), xyz)
-
-
     pdb.set_trace()
-
-
     return xyz_interp
 
   def load_test_waypoints(self):
@@ -208,15 +227,12 @@ class waypoint_manipulation_manager(object): # waypoint manager
     xyz = np.vstack((Xs,Ys,Zs)).transpose()
     self.waypoints = xyz
     # df = pd.DataFrame(df, columns=(['x','y','z']))
-    return self.waypoints
-    # end of gen_waypoints()
-
+    return self.waypoints # end of gen_waypoints()
 
   def exec_wp(self, waypoint):
     """
     Computes inverse kinematics for a given 6D pose
     """
-
     # create the ROS msg
     hdr = Header(stamp=rospy.Time.now(), frame_id='base')
     poses = {
@@ -253,9 +269,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
       #   ),
       # ),
     }
-
     print("ee pose: %s" % str(poses))
-
     # ---------------------------- move end-effector
     # self.ikreq.pose_stamp = []
     # self.ikreq.pose_stamp.append(poses[limb])
@@ -263,45 +277,28 @@ class waypoint_manipulation_manager(object): # waypoint manager
     try:
       rospy.wait_for_service(self.ik_nodespace, 5.0)
       resp = self.iksvc(self.ikreq)
-
       print("try:")
       print(" IK resp: %s" % str(resp))
       IK_jointangles_names = resp.joints[0].name
       # pdb.set_trace()
       IK_jointangles = resp.joints[0].position
       IK_solValid = resp.isValid
-
       # print("IK solution: joint names: %s" % str(IK_jointangles_names))
       # print("IK solution: joint angles: %s" % str(IK_jointangles))
       # print("IK solution: valid: %s" % str(IK_solValid))
-
-
       # pdb.set_trace()
-
       print("\n\nMove to: joint angles: %s" % str(IK_jointangles))
-
       # Set joint position speed ratio for execution
       self._limb.set_joint_position_speed(self._speed)
-
       limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
       self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
                                             threshold=self._accuracy)
-
       print("MOVED???\n\n\n")
-
-      # pdb.set_trace()
-
-      #
-
     except (rospy.ServiceException, rospy.ROSException), e:
       rospy.logerr("Service call failed: %s" % (e,))
       print("except: %s", e)
       print("except: %s", rospy.ServiceException)
       print("except: %s", rospy.ROSException)
-
-
-
-
       return 1
 
     # Check if result valid, and type of seed ultimately used to get solution
@@ -309,9 +306,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
                                resp.result_type)
     if (resp_seeds[0] != resp.RESULT_INVALID):
-
       print("IK valid: %s" % str(IK_solValid))
-
       seed_str = {
                   self.ikreq.SEED_USER: 'User Provided Seed',
                   self.ikreq.SEED_CURRENT: 'Current Joint Angles',
@@ -346,13 +341,10 @@ class waypoint_manipulation_manager(object): # waypoint manager
     exited
     """
     rospy.sleep(1.0)
-
     rospy.loginfo("[%s]:Waypoint execution started.\n" % (script_name))
     print("  Press Ctrl-C to stop...")
-
     # Set joint position speed ratio for execution
     self._limb.set_joint_position_speed(self._speed)
-
     # Loop until program is exited
     while not rospy.is_shutdown():
       # loop = 0
@@ -361,16 +353,15 @@ class waypoint_manipulation_manager(object): # waypoint manager
         # print("Waypoint playback loop #%d " % (loop,))
       for waypoint in self.waypoints:
         # pdb.set_trace()
-
         if rospy.is_shutdown():
           break
         self._limb.move_to_joint_positions(waypoint, timeout=20.0,
                                             threshold=self._accuracy)
       # Sleep for a few seconds between playback loops
       rospy.sleep(3.0)
-
     # Set joint position speed back to default
     self._limb.set_joint_position_speed(0.3)
+    return
 
   def clean_shutdown(self):
     print("\nExiting example...")
@@ -395,16 +386,12 @@ class waypoint_manipulation_manager(object): # waypoint manager
       pose.orientation.y = waypoint[4]
       pose.orientation.z = waypoint[5]
       pose.orientation.w = waypoint[6]
-
       left_arm.set_goal_position_tolerance(.1)
       # Set the target pose
       left_arm.set_pose_target(pose)
-
       # Plan and execute the motion
       plan = left_arm.plan()
       left_arm.execute(plan, wait=True)
-
-
     return # end of moveit_planner()
 
   def moveit_planner_02(self, waypoints):
@@ -435,6 +422,18 @@ class waypoint_manipulation_manager(object): # waypoint manager
     moveit_commander.roscpp_shutdown()
     return # end of moveit_planner_02()
 
+  def load_wps_n_gen_traj(self):
+    # pdb.set_trace()
+    xyz = self.traj_lin_wps(self.wp_a, self.wp_b, self.lattice_pts, plot=True)
+    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1)) # tile orientation
+    xyzxyzw = np.hstack((xyz, xyzw))
+    new_xyzxyzw = xyzxyzw
+    for i in range(test_loop-1):
+      new_xyzxyzw = np.vstack((new_xyzxyzw, xyzxyzw))
+    self.full_traj = new_xyzxyzw
+    # pdb.set_trace()
+    return self.full_traj
+
 
 def main():
 
@@ -445,7 +444,8 @@ def main():
 
   # manipulator.gen_waypoints()
   # manipulator.load_waypoints()
-  manipulator.load_test_waypoints()
+  # manipulator.load_test_waypoints()
+  manipulator.load_wps_n_gen_traj()
 
 
 
@@ -456,7 +456,7 @@ def main():
   rospy.sleep(post_wp_gen_sleep_secs)
 
   # manipulaor.gen_traj()
-  manipulator.exec_all_wps(manipulator.waypoints)
+  manipulator.exec_all_wps(manipulator.full_traj)
   # manipulator.moveit_planner(manipulator.waypoints)
   # manipulator.exec_traj()
 

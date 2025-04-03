@@ -33,7 +33,9 @@ test_waypoints = np.array([
 # [0.467657276182,  1.03632715358, 0.562434023692] # - center center
 ])
 
-
+# xyz = np.array(test_waypoints)
+wps_a = test_waypoints[0,:]
+wps_b = test_waypoints[1,:]
 
 
 
@@ -108,10 +110,10 @@ def traj_lin_wps(xyz1, xyz2, lattice_pts, plot=False):
   z2 = np.linspace(xyz2[2], xyz1[2], lattice_pts)
   if plot:
     plot_scatter_2traj_3d(x1, y1, z1, x2, y2, z2)
-  xyz1_interp = np.hstack((x1, y1, z1))
-  xyz2_interp = np.hstack((x2, y2, z2))
-  traj = np.vstack((xyz1_interp, xyz2_interp))
-  pdb.set_trace()
+  xyz1_interp = np.vstack((x1, y1, z1))
+  xyz2_interp = np.vstack((x2, y2, z2))
+  traj = np.vstack((xyz1_interp.T, xyz2_interp.T))
+  # pdb.set_trace()
   return traj
 
 def linspace_waypoints(xyz):
@@ -129,10 +131,8 @@ def linspace_waypoints(xyz):
 
 def load_test_waypoints():
   pdb.set_trace()
-  xyz = np.array(test_waypoints)
-  wps_l = test_waypoints[0,:]
-  wps_r = test_waypoints[1,:]
-  xyz = traj_lin_wps(wps_l, wps_r, lattice_pts, plot=True)
+
+  xyz = traj_lin_wps(wp_a, wp_b, lattice_pts, plot=True)
   # xyz = linspace_waypoints(xyz)
 
   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
