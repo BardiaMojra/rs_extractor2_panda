@@ -34,8 +34,8 @@ test_waypoints = np.array([
 ])
 
 # xyz = np.array(test_waypoints)
-wps_a = test_waypoints[0,:]
-wps_b = test_waypoints[1,:]
+wp_a = test_waypoints[0,:]
+wp_b = test_waypoints[1,:]
 
 
 
