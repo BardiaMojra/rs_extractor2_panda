@@ -7,7 +7,7 @@
 """
 
 # dep
-from abc import ABC
+# from abc import ABC
 import argparse
 from pyexpat.errors import XML_ERROR_INCOMPLETE_PE
 import sys
@@ -134,7 +134,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     # -----------------------------  Create Navigator I/O
     self._navigator_io = baxter_interface.Navigator(self._arm)
     # --------------------  create IK service client node
-    # rospy.init_node("rsdk_ik_service_client")
+    rospy.init_node("rsdk_ik_service_client")
     self.ik_nodespace = "ExternalTools/" + limb \
                         + "/PositionKinematicsNode/IKService"
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
@@ -550,66 +550,100 @@ class waypoint_manipulation_manager(object): # waypoint manager
     return
     # end of cartesian_planner()
 
-  def moveit_cart_planner(self, wps_a, wps_b, test_loop):
-    # init
-    moveit_commander.roscpp_initialize([])
-    rospy.init_node('move_group_python_interface_tutorial', anonymous=True)
-    robot = moveit_commander.RobotCommander()
-    scene = moveit_commander.PlanningSceneInterface()
-    group_name = "left_arm"
-    left_arm = moveit_commander.MoveGroupCommander(group_name)
-    display_trajectory_publisher = rospy.Publisher('/move_group/display_planned_path',
-                                                   moveit_msgs.msg.DisplayTrajectory,
-                                                   queue_size=20)
+def moveit_cart_planner(wps_a, wps_b, test_loop):
+  # init
+  moveit_commander.roscpp_initialize([])
+  rospy.init_node('move_group_python_interface_tutorial', anonymous=True)
+  robot = moveit_commander.RobotCommander()
+  scene = moveit_commander.PlanningSceneInterface()
+  group_name = "left_arm"
+  left_arm = moveit_commander.MoveGroupCommander(group_name)
+  # display_trajectory_publisher = rospy.Publisher('/move_group/display_planned_path',
+  display_trajectory_publisher = rospy.Publisher('/robot/limb/left/command_joint_position',
+                                                  moveit_msgs.msg.DisplayTrajectory,
+                                                  queue_size=20)
+  # rospy.spin()
+  # construct waypoints
+  h_wpose = left_arm.get_current_pose().pose
+  waypoints = get_waypoints(h_wpose, wps_a, wps_b, test_loop)
 
-    # construct waypoints
 
-    waypoints = []
+  (planABC,fraction) = left_arm.compute_cartesian_path(waypoints, 0.01, 0.0)
 
-    # home h_pose
-    h_wpose = left_arm.get_current_pose().pose
-    waypoints.append(h_wpose)
+  print("graph planABC: %s \n\n" % str(planABC))
+  # print("planABC.shape: %s", str(planABC.shape))
+  pdb.set_trace()
 
-    # A
-    a_wpose = Pose()
-    a_wpose.position.x = wps_a[0]
-    a_wpose.position.y = wps_a[1]
-    a_wpose.position.z = wps_a[2]
-    a_wpose.orientation.x = rot_x
-    a_wpose.orientation.y = rot_y
-    a_wpose.orientation.z = rot_z
-    a_wpose.orientation.w = rot_w
+
+  left_arm.go(planABC) # execute the plan
+
+  print("path executed.\n\n")
+  return # end of moveit_cart_planner()
+
+def get_waypoints(h_wpose, wps_a, wps_b, test_loop):
+  waypoints = []
+  # home h_pose
+  waypoints.append(h_wpose)
+  # A
+  a_wpose = Pose()
+  a_wpose.position.x = wps_a[0]
+  a_wpose.position.y = wps_a[1]
+  a_wpose.position.z = wps_a[2]
+  a_wpose.orientation.x = rot_x
+  a_wpose.orientation.y = rot_y
+  a_wpose.orientation.z = rot_z
+  a_wpose.orientation.w = rot_w
+  waypoints.append(copy.deepcopy(a_wpose))
+  # B
+  b_wpose = Pose()
+  b_wpose.position.x = wps_b[0]
+  b_wpose.position.y = wps_b[1]
+  b_wpose.position.z = wps_b[2]
+  b_wpose.orientation.x = rot_x
+  b_wpose.orientation.y = rot_y
+  b_wpose.orientation.z = rot_z
+  b_wpose.orientation.w = rot_w
+  waypoints.append(copy.deepcopy(b_wpose))
+  for i in range(test_loop-1):
     waypoints.append(copy.deepcopy(a_wpose))
-
-    # B
-    b_wpose = Pose()
-    b_wpose.position.x = wps_b[0]
-    b_wpose.position.y = wps_b[1]
-    b_wpose.position.z = wps_b[2]
-    b_wpose.orientation.x = rot_x
-    b_wpose.orientation.y = rot_y
-    b_wpose.orientation.z = rot_z
-    b_wpose.orientation.w = rot_w
     waypoints.append(copy.deepcopy(b_wpose))
-
-    for i in range(test_loop-1):
-      waypoints.append(copy.deepcopy(a_wpose))
-      waypoints.append(copy.deepcopy(b_wpose))
-
-    waypoints.append(copy.deepcopy(h_wpose)) # return to home
+  waypoints.append(copy.deepcopy(h_wpose)) # return to home
+  return waypoints
 
 
-    (planABC,fraction) = left_arm.compute_cartesian_path(waypoints, 0.01, 0.0)
+def jtraj_cart_planner(wps_a, wps_b, test_loop):
+  # init
+  # moveit_commander.roscpp_initialize([])
+  # rospy.init_node('move_group_python_interface_tutorial', anonymous=True)
+  # robot = moveit_commander.RobotCommander()
+  # scene = moveit_commander.PlanningSceneInterface()
+  # group_name = "left_arm"
+  # left_arm = moveit_commander.MoveGroupCommander(group_name)
+  # # display_trajectory_publisher = rospy.Publisher('/move_group/display_planned_path',
+  # display_trajectory_publisher = rospy.Publisher('/robot/limb/left/command_joint_position',
+  #                                                 moveit_msgs.msg.DisplayTrajectory,
+  #                                                 queue_size=20)
 
-    print("graph planABC: %s \n\n" % str(planABC))
-    print("planABC.shape: %s", str(planABC.shape))
-    pdb.set_trace()
+
+  moveit_commander.roscpp_initialize(sys.argv)
+  rospy.init_node('move_group_python_interface_tutorial',
+                  anonymous=True)
+  robot = moveit_commander.RobotCommander()
+  scene = moveit_commander.PlanningSceneInterface()
+  group = moveit_commander.MoveGroupCommander("left_arm")
+  display_trajectory_publisher = rospy.Publisher(
+                                      '/move_group/display_planned_path',
+                                      moveit_msgs.msg.DisplayTrajectory)
 
 
-    left_arm.go(planABC) # execute the plan
+  # rospy.spin()
+  # construct waypoints
+  h_wpose = left_arm.get_current_pose().pose
 
-    print("path executed.\n\n")
-    return # end of moveit_cart_planner()
+
+
+
+
 
 
 
@@ -619,22 +653,23 @@ def main():
   # wps_a = test_waypoints[0,:]
   # wps_b = test_waypoints[1,:]
 
-  rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
-  rospy.init_node(node_name, anonymous=True)
+  # rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
+  # rospy.init_node(node_name, anonymous=True)
 
   manipulator = waypoint_manipulation_manager()
 
   # manipulator.gen_waypoints()
   # manipulator.load_waypoints()
-  # manipulator.load_test_waypoints()
+  manipulator.load_test_waypoints()
   # etraj = manipulator.load_wps_n_gen_etraj()
 
   # manipulaor.gen_traj()
   # manipulator.exec_all_wps(etraj)
-  # manipulator.exec_traj()
+  manipulator.exec_traj()
   # manipulator.moveit_planner(manipulator.waypoints)
 
-  manipulator.moveit_cart_planner(wps_a, wps_b, test_loop)
+  # moveit_cart_planner(wps_a, wps_b, test_loop)
+  # jtraj_cart_planner(wps_a, wps_b, test_loop)
 
 
 
@@ -648,7 +683,7 @@ def main():
 
   # Register clean shutdown
   # manipulator.clean_shutdown()
-  rospy.on_shutdown(manipulator.clean_shutdown)
+  # rospy.on_shutdown(manipulator.clean_shutdown)
 
 
 
