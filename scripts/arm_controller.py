@@ -38,18 +38,51 @@ from std_msgs.msg import (
 )
 
 import baxter_interface
-
+import baxter_pykdl
 from baxter_interface import CHECK_VERSION
 
+import numpy as np
+import pdb
 
+
+
+# --------------------------------------------------------------------- config
+limb = "left" # right or left
+speed = 0.3 # 0.0 to 1.0
+accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
+node_name = "baxter_ee_auto_mover_%s" % limb
+script_name = os.path.basename(__file__)
+post_wp_gen_sleep_secs = 1 # seconds
+waypoints_num = 100 # number of 6D waypoints
+loop_lim = 0
+waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
+init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
+
+
+# ----------------------- test waypoints
+# test 05 - center right - center left
+# bags/test_005_cr-cl_r001.bag
+lattice_pts = 10
+test_loop = 5
+test_waypoints = np.array([
+[0.803924448319,  1.03632715358, 0.562434023692], # - center right
+[0.2304877330377, 1.03632715358, 0.562434023692], # - center left
+])
+wps_a = test_waypoints[0,:]
+wps_b = test_waypoints[1,:]
+
+
+# --------------------------------------------------------------------
 class arm_controller(object):
   def __init__(self):
     """
     Joint velocity controller with inverse jacobian for end effector control.
     """
+    self._arm = limb
+
     self._pub_rate = rospy.Publisher('robot/joint_state_publish_rate',
                                       UInt16, queue_size=10)
-    self._left_arm = baxter_interface.limb.Limb("left")
+    self._left_arm = baxter_interface.limb.Limb(self._arm)
     # self._right_arm = baxter_interface.limb.Limb("right")
     self._left_joint_names = self._left_arm.joint_names()
     # self._right_joint_names = self._right_arm.joint_names()
@@ -65,6 +98,10 @@ class arm_controller(object):
 
     # set joint state publishing to 500Hz
     self._pub_rate.publish(self._rate)
+
+
+    # -----------------------------------------  baxter kinematics and dynamics
+    self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
 
   def _reset_control_modes(self):
     rate = rospy.Rate(self._rate)
@@ -95,49 +132,26 @@ class arm_controller(object):
       self._rs.disable()
     return True
 
+
+  def load_wps(self, waypoints):
+
+    return wps
+
   def run(self):
     self.set_neutral()
-    """
-    Performs the wobbling of both arms.
-    """
     rate = rospy.Rate(self._rate)
     start = rospy.Time.now()
-
-
-
     def make_v_func():
-      """
-      returns a randomly parameterized cosine function to control a
-      specific joint.
-      """
       period_factor = random.uniform(0.3, 0.5)
       amplitude_factor = random.uniform(0.1, 0.2)
-
       def v_func(elapsed):
         w = period_factor * elapsed.to_sec()
         return amplitude_factor * math.cos(w * 2 * math.pi)
       return v_func
-
     v_funcs = [make_v_func() for _ in self._left_joint_names]
-
     def make_cmd(joint_names, elapsed):
       return dict([(joint, v_funcs[i](elapsed))
                    for i, joint in enumerate(joint_names)])
-
-    pdb.set_trace()
-
-    wps = self.waypoints
-
-    for wp in wps:
-
-      pose_curr = self._left_arm.endpoint_pose()
-      joints_curr = self._left_arm.joint_angles()
-
-      pose_target = wp
-      pinv_jacobian = self.bax_kdl.jacobian_pseudo_inverse(joints_curr)
-      dist = (pose_target - pose_curr)
-
-
     print("Wobbling. Press Ctrl-C to stop...")
     while not rospy.is_shutdown():
       self._pub_rate.publish(self._rate)
@@ -150,7 +164,7 @@ class arm_controller(object):
 
 
 
-  def make_jvel_cmd(self, q, q_dot, elapsed):
+  def make_jvel_cmd(self, q, q_dot):
     joint_names = self._left_arm.joint_names()
 
     return cmd
@@ -168,47 +182,30 @@ class arm_controller(object):
 
   def mov_to_wp(self, x_des):
     pdb.set_trace()
-
-
     x = self._left_arm.endpoint_pose()
     q = self._left_arm.joint_angles()
     x_err = np.linalg.norm(x_des - x)
     x_err_tol = 0.001
     x_step = 0.001
-
     while not rospy.is_shutdown() and not x_err < x_err_tol:
       self._pub_rate.publish(self._rate)
-      elapsed = rospy.Time.now() - start
+      # elapsed = rospy.Time.now() - start
+      x = self._left_arm.endpoint_pose()
       x_dot = ((x_des - x)/np.linalg.norm(x_des - x)) * x_step
       q = self._left_arm.joint_angles()
       j_mppinv = self.get_jacobian_mppinv(q)
       q_dot = (j_mppinv @ x_dot)
       q = q + (j_mppinv @ x_dot)
-
-      cmd = self.make_jvel_cmd(q, q_dot, elapsed)
+      cmd = self.make_jvel_cmd(q, q_dot)
       self._left_arm.set_joint_velocities(cmd)
       rate.sleep()
-
-    pose_target = wp
-      pinv_jacobian = self.bax_kdl.jacobian_pseudo_inverse(joints_curr)
-      dist = (pose_target - pose_curr)
-
-
-    print("Wobbling. Press Ctrl-C to stop...")
-    while not rospy.is_shutdown():
-      self._pub_rate.publish(self._rate)
-      elapsed = rospy.Time.now() - start
-      cmd = make_cmd(self._left_joint_names, elapsed)
-      self._left_arm.set_joint_velocities(cmd)
-      # cmd = make_cmd(self._right_joint_names, elapsed)
-      # self._right_arm.set_joint_velocities(cmd)
-      rate.sleep()
-
-
+      x = self._left_arm.endpoint_pose()
+      x_err = x_des - x
     return # end of mov_to_wp()
 
 
   def run_wps(self, wps):
+    print("Press Ctrl-C to stop...")
     for wp in wps:
       self.mov_to_wp(wp)
       # pause
@@ -217,20 +214,23 @@ class arm_controller(object):
 
 
 def main():
-    """ Joint velocity controller
-    """
+    """ Joint velocity controller """
     arg_fmt = argparse.RawDescriptionHelpFormatter
     parser = argparse.ArgumentParser(formatter_class=arg_fmt,
                                      description=main.__doc__)
     parser.parse_args(rospy.myargv()[1:])
 
+
+
     print("Initializing node... ")
-    rospy.init_node("rsdk_joint_velocity_wobbler")
+    rospy.init_node("arm_controller")
 
-    wobbler = arm_controller()
-    rospy.on_shutdown(wobbler.clean_shutdown)
+    left_arm_control = arm_controller()
 
-    wobbler.run()
+    # rospy.on_shutdown(wobbler.clean_shutdown)
+
+    wps = left_arm_control.load_wps(waypoints)
+    left_arm_control.run_wps(wps)
 
     print("Done.")
 
