@@ -50,9 +50,9 @@ class arm_controller(object):
     self._pub_rate = rospy.Publisher('robot/joint_state_publish_rate',
                                       UInt16, queue_size=10)
     self._left_arm = baxter_interface.limb.Limb("left")
-    self._right_arm = baxter_interface.limb.Limb("right")
+    # self._right_arm = baxter_interface.limb.Limb("right")
     self._left_joint_names = self._left_arm.joint_names()
-    self._right_joint_names = self._right_arm.joint_names()
+    # self._right_joint_names = self._right_arm.joint_names()
 
     # control parameters
     self._rate = 500.0  # Hz
@@ -72,7 +72,7 @@ class arm_controller(object):
       if rospy.is_shutdown():
           return False
       self._left_arm.exit_control_mode()
-      self._right_arm.exit_control_mode()
+      # self._right_arm.exit_control_mode()
       self._pub_rate.publish(100)  # 100Hz default joint state rate
       rate.sleep()
     return True
@@ -83,7 +83,7 @@ class arm_controller(object):
     """
     print("Moving to neutral pose...")
     self._left_arm.move_to_neutral()
-    self._right_arm.move_to_neutral()
+    # self._right_arm.move_to_neutral()
 
   def clean_shutdown(self):
     print("\nExiting example...")
@@ -103,6 +103,8 @@ class arm_controller(object):
     rate = rospy.Rate(self._rate)
     start = rospy.Time.now()
 
+
+
     def make_v_func():
       """
       returns a randomly parameterized cosine function to control a
@@ -116,11 +118,25 @@ class arm_controller(object):
         return amplitude_factor * math.cos(w * 2 * math.pi)
       return v_func
 
-    v_funcs = [make_v_func() for _ in self._right_joint_names]
+    v_funcs = [make_v_func() for _ in self._left_joint_names]
 
     def make_cmd(joint_names, elapsed):
       return dict([(joint, v_funcs[i](elapsed))
-                    for i, joint in enumerate(joint_names)])
+                   for i, joint in enumerate(joint_names)])
+
+    pdb.set_trace()
+
+    wps = self.waypoints
+
+    for wp in wps:
+
+      pose_curr = self._left_arm.endpoint_pose()
+      joints_curr = self._left_arm.joint_angles()
+
+      pose_target = wp
+      pinv_jacobian = self.bax_kdl.jacobian_pseudo_inverse(joints_curr)
+      dist = (pose_target - pose_curr)
+
 
     print("Wobbling. Press Ctrl-C to stop...")
     while not rospy.is_shutdown():
@@ -128,9 +144,73 @@ class arm_controller(object):
       elapsed = rospy.Time.now() - start
       cmd = make_cmd(self._left_joint_names, elapsed)
       self._left_arm.set_joint_velocities(cmd)
-      cmd = make_cmd(self._right_joint_names, elapsed)
-      self._right_arm.set_joint_velocities(cmd)
+      # cmd = make_cmd(self._right_joint_names, elapsed)
+      # self._right_arm.set_joint_velocities(cmd)
       rate.sleep()
+
+
+
+  def make_jvel_cmd(self, joint_names, elapsed):
+
+
+    return cmd
+
+
+  def get_jacobian_mppinv(self, q):
+    pdb.set_trace()
+    j = self.bax_kdl.jacobian(q)
+    j_mppinv = j.T @ np.linalg.pinv(j @ j.T)
+
+    pdb.set_trace()
+
+    return j_mppinv
+
+
+  def mov_to_wp(self, x_des):
+    pdb.set_trace()
+
+
+    x = self._left_arm.endpoint_pose()
+    q = self._left_arm.joint_angles()
+    x_err = np.linalg.norm(x_des - x)
+    x_err_tol = 0.001
+    x_step = 0.001
+
+    while not rospy.is_shutdown() and not x_err < x_err_tol:
+      x_dot = ((x_des - x)/np.linalg.norm(x_des - x)) * x_step
+      q = self._left_arm.joint_angles()
+      j_mppinv = self.get_jacobian_mppinv(q)
+      q = q + (j_mppinv @ x_dot)
+
+      cmd = self.make_jvel_cmd(self._left_joint_names, elapsed)
+      self._left_arm.set_joint_velocities(cmd)
+      self._left_arm.set_joint_velocities(q)
+
+    pose_target = wp
+      pinv_jacobian = self.bax_kdl.jacobian_pseudo_inverse(joints_curr)
+      dist = (pose_target - pose_curr)
+
+
+    print("Wobbling. Press Ctrl-C to stop...")
+    while not rospy.is_shutdown():
+      self._pub_rate.publish(self._rate)
+      elapsed = rospy.Time.now() - start
+      cmd = make_cmd(self._left_joint_names, elapsed)
+      self._left_arm.set_joint_velocities(cmd)
+      # cmd = make_cmd(self._right_joint_names, elapsed)
+      # self._right_arm.set_joint_velocities(cmd)
+      rate.sleep()
+
+
+    return # end of mov_to_wp()
+
+
+  def run_wps(self, wps):
+    for wp in wps:
+      self.mov_to_wp(wp)
+      # pause
+    return # end of run_wps()
+
 
 
 def main():
