@@ -150,8 +150,8 @@ class arm_controller(object):
 
 
 
-  def make_jvel_cmd(self, joint_names, elapsed):
-
+  def make_jvel_cmd(self, q, q_dot, elapsed):
+    joint_names = self._left_arm.joint_names()
 
     return cmd
 
@@ -177,14 +177,17 @@ class arm_controller(object):
     x_step = 0.001
 
     while not rospy.is_shutdown() and not x_err < x_err_tol:
+      self._pub_rate.publish(self._rate)
+      elapsed = rospy.Time.now() - start
       x_dot = ((x_des - x)/np.linalg.norm(x_des - x)) * x_step
       q = self._left_arm.joint_angles()
       j_mppinv = self.get_jacobian_mppinv(q)
+      q_dot = (j_mppinv @ x_dot)
       q = q + (j_mppinv @ x_dot)
 
-      cmd = self.make_jvel_cmd(self._left_joint_names, elapsed)
+      cmd = self.make_jvel_cmd(q, q_dot, elapsed)
       self._left_arm.set_joint_velocities(cmd)
-      self._left_arm.set_joint_velocities(q)
+      rate.sleep()
 
     pose_target = wp
       pinv_jacobian = self.bax_kdl.jacobian_pseudo_inverse(joints_curr)
