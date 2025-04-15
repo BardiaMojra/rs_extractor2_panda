@@ -30,6 +30,9 @@
 import argparse
 import math
 import random
+from tkinter import N
+
+import pandas as pd
 
 import rospy
 
@@ -40,6 +43,7 @@ from std_msgs.msg import (
 import baxter_interface
 import baxter_pykdl
 from baxter_interface import CHECK_VERSION
+import os
 
 import numpy as np
 import pdb
@@ -56,14 +60,17 @@ post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
 loop_lim = 0
 waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
-init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
+home_wp = np.array([[0.467657276182, 1.03632715358, 0.562434023692]]) # center center
 
+
+x_err_tol = 0.05
+x_step = 0.1
 
 # ----------------------- test waypoints
 # test 05 - center right - center left
 # bags/test_005_cr-cl_r001.bag
 lattice_pts = 10
-test_loop = 5
+test_loop = 2
 test_waypoints = np.array([
 [0.803924448319,  1.03632715358, 0.562434023692], # - center right
 [0.2304877330377, 1.03632715358, 0.562434023692], # - center left
@@ -71,6 +78,11 @@ test_waypoints = np.array([
 wps_a = test_waypoints[0,:]
 wps_b = test_waypoints[1,:]
 
+# ------------------------------------------------ gripper orientation - fixed
+rot_x =-0.583028843698
+rot_y = 0.407520456862
+rot_z = 0.269104916197
+rot_w = 0.649297303809
 
 # --------------------------------------------------------------------
 class arm_controller(object):
@@ -133,82 +145,106 @@ class arm_controller(object):
     return True
 
 
-  def load_wps(self, waypoints):
+  def load_wps(self, mode=None):
+    if mode == None:
+      print("Error: no waypoint load mode given")
+    elif mode == "local":
+      xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (test_waypoints.shape[0],1))
+      xyzxyzw = np.hstack((test_waypoints, xyzw))
+      self.wps = xyzxyzw
+      self.wps_a = xyzxyzw[0,:]
+      self.wps_b = xyzxyzw[1,:]
+      self.wps = [self.wps_a, self.wps_b]
+      xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (home_wp.shape[0],1))
+      self.home_wp = np.hstack((home_wp, xyzw))
+      self.test_loop = test_loop
+      self.lattice_pts = lattice_pts
+    return self.wps
 
-    return wps
-
-  def run(self):
-    self.set_neutral()
-    rate = rospy.Rate(self._rate)
-    start = rospy.Time.now()
-    def make_v_func():
-      period_factor = random.uniform(0.3, 0.5)
-      amplitude_factor = random.uniform(0.1, 0.2)
-      def v_func(elapsed):
-        w = period_factor * elapsed.to_sec()
-        return amplitude_factor * math.cos(w * 2 * math.pi)
-      return v_func
-    v_funcs = [make_v_func() for _ in self._left_joint_names]
-    def make_cmd(joint_names, elapsed):
-      return dict([(joint, v_funcs[i](elapsed))
-                   for i, joint in enumerate(joint_names)])
-    print("Wobbling. Press Ctrl-C to stop...")
-    while not rospy.is_shutdown():
-      self._pub_rate.publish(self._rate)
-      elapsed = rospy.Time.now() - start
-      cmd = make_cmd(self._left_joint_names, elapsed)
-      self._left_arm.set_joint_velocities(cmd)
-      # cmd = make_cmd(self._right_joint_names, elapsed)
-      # self._right_arm.set_joint_velocities(cmd)
-      rate.sleep()
+  # def run(self):
+  #   self.set_neutral()
+  #   rate = rospy.Rate(self._rate)
+  #   start = rospy.Time.now()
+  #   def make_v_func():
+  #     period_factor = random.uniform(0.3, 0.5)
+  #     amplitude_factor = random.uniform(0.1, 0.2)
+  #     def v_func(elapsed):
+  #       w = period_factor * elapsed.to_sec()
+  #       return amplitude_factor * math.cos(w * 2 * math.pi)
+  #     return v_func
+  #   v_funcs = [make_v_func() for _ in self._left_joint_names]
+  #   def make_cmd(joint_names, elapsed):
+  #     return dict([(joint, v_funcs[i](elapsed))
+  #                  for i, joint in enumerate(joint_names)])
+  #   print("Wobbling. Press Ctrl-C to stop...")
+  #   while not rospy.is_shutdown():
+  #     self._pub_rate.publish(self._rate)
+  #     elapsed = rospy.Time.now() - start
+  #     cmd = make_cmd(self._left_joint_names, elapsed)
+  #     self._left_arm.set_joint_velocities(cmd)
+  #     # cmd = make_cmd(self._right_joint_names, elapsed)
+  #     # self._right_arm.set_joint_velocities(cmd)
+  #     rate.sleep()
 
 
 
-  def make_jvel_cmd(self, q, q_dot):
+  def make_jvel_cmd(self, q_dot):
     joint_names = self._left_arm.joint_names()
-
+    # pdb.set_trace()
+    cmd = dict([(joint, q_dot[i]) for i, joint in enumerate(joint_names)])
+    # pdb.set_trace()
     return cmd
 
 
-  def get_jacobian_mppinv(self, q):
-    pdb.set_trace()
-    j = self.bax_kdl.jacobian(q)
-    j_mppinv = j.T @ np.linalg.pinv(j @ j.T)
-
-    pdb.set_trace()
-
-    return j_mppinv
-
-
   def mov_to_wp(self, x_des):
-    pdb.set_trace()
-    x = self._left_arm.endpoint_pose()
-    q = self._left_arm.joint_angles()
+    # pdb.set_trace()
+    ee_pose = self._left_arm.endpoint_pose()
+    x = np.hstack((np.array(ee_pose["position"]), np.array(ee_pose["orientation"])))
+    j_angles = self._left_arm.joint_angles()
+    q = np.array(j_angles.values())
     x_err = np.linalg.norm(x_des - x)
-    x_err_tol = 0.001
-    x_step = 0.001
     while not rospy.is_shutdown() and not x_err < x_err_tol:
       self._pub_rate.publish(self._rate)
       # elapsed = rospy.Time.now() - start
-      x = self._left_arm.endpoint_pose()
+      ee_pose = self._left_arm.endpoint_pose()
+      x = np.hstack((np.array(ee_pose["position"]), np.array(ee_pose["orientation"])))
       x_dot = ((x_des - x)/np.linalg.norm(x_des - x)) * x_step
-      q = self._left_arm.joint_angles()
-      j_mppinv = self.get_jacobian_mppinv(q)
-      q_dot = (j_mppinv @ x_dot)
-      q = q + (j_mppinv @ x_dot)
-      cmd = self.make_jvel_cmd(q, q_dot)
+      x_dot = x_dot.reshape((-1,1))
+      x_dot = x_dot[:-1,:] # remove w
+      j_angles = self._left_arm.joint_angles()
+      # q = np.array(j_angles.values())# j_mppinv = self.get_jacobian_mppinv(q)
+      j_pinv = self.bax_kdl.jacobian_pseudo_inverse(j_angles)
+      q_dot = np.dot(j_pinv, x_dot)
+      # q = q + (j_pinv @ x_dot)
+      cmd = self.make_jvel_cmd(q_dot)
       self._left_arm.set_joint_velocities(cmd)
-      rate.sleep()
-      x = self._left_arm.endpoint_pose()
-      x_err = x_des - x
+      # rate.sleep()
+      ee_pose = self._left_arm.endpoint_pose()
+      x = np.hstack((np.array(ee_pose["position"]), np.array(ee_pose["orientation"])))
+      x_err = np.linalg.norm(x_des - x)
+
+    print("x_err: ", x_err)
+    print("x_des: ", x_des)
+    print("x: ", x)
+    # pdb.set_trace()
     return # end of mov_to_wp()
 
 
   def run_wps(self, wps):
     print("Press Ctrl-C to stop...")
-    for wp in wps:
-      self.mov_to_wp(wp)
+    for i in range(self.test_loop):
+      print("loop: ", i)
+      # self._pub_rate.publish(self._rate)
+      # elapsed = rospy.Time.now() - start
+      # cmd = make_cmd(self._left_joint_names, elapsed)
+      # self._left_arm.set_joint_velocities(cmd)
+      # rate.sleep()
+      for wp in wps:
+        self.mov_to_wp(wp)
       # pause
+
+      self.mov_to_wp(self.home_wp)
+
     return # end of run_wps()
 
 
@@ -227,9 +263,8 @@ def main():
 
     left_arm_control = arm_controller()
 
-    # rospy.on_shutdown(wobbler.clean_shutdown)
+    wps = left_arm_control.load_wps(mode="local")
 
-    wps = left_arm_control.load_wps(waypoints)
     left_arm_control.run_wps(wps)
 
     print("Done.")
