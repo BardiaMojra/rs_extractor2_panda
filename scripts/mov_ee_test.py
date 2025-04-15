@@ -50,14 +50,19 @@ from baxter_core_msgs.srv import (
 
 
 # ----------------------- test waypoints
-# test 05 - center right - center left
-# bags/test_005_cr-cl_r001.bag
-lattice_pts = 10
+# test 02 - back top - back bottom
+# bags/test_002_bt-bb_r001.bag
 test_loop = 5
 test_waypoints = np.array([
-[0.803924448319,  1.03632715358, 0.562434023692], # - center right
-[0.2304877330377, 1.03632715358, 0.562434023692], # - center left
+[0.467657276182, 1.03632715358, 0.849581371762], # - back center top
+[0.467657276182, 1.03632715358, 0.178372998695] # - back center bottom
 ])
+
+
+
+
+
+lattice_pts = 10
 wps_a = test_waypoints[0,:]
 wps_b = test_waypoints[1,:]
 

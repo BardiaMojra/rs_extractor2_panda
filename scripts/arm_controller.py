@@ -58,23 +58,32 @@ node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
 post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
+x_err_tol = 0.02
+x_step = 0.1
+lattice_pts = 10
 loop_lim = 0
 waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
 home_wp = np.array([[0.467657276182, 1.03632715358, 0.562434023692]]) # center center
 
 
-x_err_tol = 0.05
-x_step = 0.1
+
 
 # ----------------------- test waypoints
-# test 05 - center right - center left
-# bags/test_005_cr-cl_r001.bag
-lattice_pts = 10
-test_loop = 2
+
+
+# test 07 - center top right - center top left
+# bags/test_007_ctr-ctl_r001.bag
+test_loop = 5
 test_waypoints = np.array([
-[0.803924448319,  1.03632715358, 0.562434023692], # - center right
-[0.2304877330377, 1.03632715358, 0.562434023692], # - center left
+[0.594536179889, 1.03632715358, 0.70], # - center top right
+[0.223168858916, 1.03632715358, 0.70], # - center top left
 ])
+
+
+
+
+
+
 wps_a = test_waypoints[0,:]
 wps_b = test_waypoints[1,:]
 
@@ -158,7 +167,7 @@ class arm_controller(object):
       xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (home_wp.shape[0],1))
       self.home_wp = np.hstack((home_wp, xyzw))
       self.test_loop = test_loop
-      self.lattice_pts = lattice_pts
+      # self.lattice_pts = lattice_pts
     return self.wps
 
   # def run(self):
@@ -200,8 +209,8 @@ class arm_controller(object):
     # pdb.set_trace()
     ee_pose = self._left_arm.endpoint_pose()
     x = np.hstack((np.array(ee_pose["position"]), np.array(ee_pose["orientation"])))
-    j_angles = self._left_arm.joint_angles()
-    q = np.array(j_angles.values())
+    # j_angles = self._left_arm.joint_angles()
+    # q = np.array(j_angles.values())
     x_err = np.linalg.norm(x_des - x)
     while not rospy.is_shutdown() and not x_err < x_err_tol:
       self._pub_rate.publish(self._rate)
@@ -224,8 +233,8 @@ class arm_controller(object):
       x_err = np.linalg.norm(x_des - x)
 
     print("x_err: ", x_err)
-    print("x_des: ", x_des)
-    print("x: ", x)
+    # print("x_des: ", x_des)
+    # print("x: ", x)
     # pdb.set_trace()
     return # end of mov_to_wp()
 
@@ -243,7 +252,7 @@ class arm_controller(object):
         self.mov_to_wp(wp)
       # pause
 
-      self.mov_to_wp(self.home_wp)
+    self.mov_to_wp(self.home_wp)
 
     return # end of run_wps()
 
