@@ -31,7 +31,7 @@
 
   <group>
     <!-- test config -->
-    <arg name="test_ID" default="test_001_fc-bc_r001"/>
+    <arg name="test_ID" default="test_001_fc-bc_r002_pr01"/>
     <arg name="bag_file" default="/home/smerx/bags/$(arg test_ID).bag" />
     <arg name="out_dir" value="/home/smerx/bag_out/"/>
     <arg name="sav_path" value="$(arg out_dir)$(arg test_ID)"/>

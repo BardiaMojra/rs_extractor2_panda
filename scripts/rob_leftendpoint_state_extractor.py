@@ -47,11 +47,11 @@ class baxter_jointstate_Listener:
 
   def jointstate_callback(self, jointstate_msg):
     try:
-      timeold = datetime.now()
+      # timeold = datetime.now()
 
-      rospy.loginfo("%s:pc2callback-try>> JointState: %s" % (script_name, str(jointstate_msg)))
+      # rospy.loginfo("%s:pc2callback-try>> JointState: %s" % (script_name, str(jointstate_msg)))
 
-      rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
+      # rospy.loginfo("%s:pc2callback-try>> ros time: %s" % (script_name, str(rospy.Time.now())))
       stamp = str(rospy.Time.now()).zfill(20)
       # state = str(jointstate_msg.state).zfill(3)
       stamp = "seq-"+str(jointstate_msg.header.seq)+ \
@@ -66,8 +66,8 @@ class baxter_jointstate_Listener:
         file.write(str(jointstate_msg))
         file.close()
 
-      proctime = datetime.now() - timeold
-      rospy.loginfo("process time: %s" %  str( proctime ))
+      # proctime = datetime.now() - timeold
+      # rospy.loginfo("process time: %s" %  str( proctime ))
     except CvBridgeError as e:
       rospy.loginfo("%s:CVBridge-err01>> %s" % ( script_name, e))
     return

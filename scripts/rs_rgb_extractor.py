@@ -28,7 +28,7 @@ class rs_rgb_Listener:
 
   def ImgRGBCallback(self, data):
     try:
-      timeold = datetime.now()
+      # timeold = datetime.now()
 
       cv_img = self.bridge.imgmsg_to_cv2(data, data.encoding)
       # pix = (data.width/2, data.height/2)
@@ -41,21 +41,21 @@ class rs_rgb_Listener:
       # rospy.loginfo("info_04>> type(cv_img): %s", str(type(cv_img)))
       # rgb = np.array(cv_img)
       # rospy.loginfo("info_05>> rgb shape: %s", str(rgb.shape))
-      rospy.loginfo("info_05>> cv_img.header [seq:sec:nsec]: %s : %s : %s - rostime: %s", \
-        str(data.header.seq), str(data.header.stamp.secs),str(data.header.stamp.nsecs), str(rospy.Time.now()))
+      # rospy.loginfo("info_05>> cv_img.header [seq:sec:nsec]: %s : %s : %s - rostime: %s", \
+      # str(data.header.seq), str(data.header.stamp.secs),str(data.header.stamp.nsecs), str(rospy.Time.now()))
       stamp = str(rospy.Time.now()).zfill(20)
       stamp = "seq-"+str(data.header.seq)+"_sec-"+str(data.header.stamp.secs)+ \
               "_nsec-"+str(data.header.stamp.nsecs)+ \
               "_rostime-"+stamp
-      rospy.loginfo("info_06>> stamp: %s", stamp)
+      # rospy.loginfo("info_06>> stamp: %s", stamp)
       fname = os.path.join(self.sav_path, "%s_%s" % (frametype, stamp))
-      rospy.loginfo("info_07>> fname: %s", fname)
+      # rospy.loginfo("info_07>> fname: %s", fname)
       img = Image.fromarray(cv_img)
       if sav_to_file_en:
         img.save(fname+".png")
         # np.savetxt(fname, rgb, delimiter=',', fmt='%s')
-      proctime = datetime.now() - timeold
-      rospy.loginfo("process time: %s" %  str( proctime ))
+      # proctime = datetime.now() - timeold
+      # rospy.loginfo("process time: %s" %  str( proctime ))
 
     except CvBridgeError as e:
       rospy.loginfo("err_01>> %s", e)

@@ -52,19 +52,9 @@ class rs_ply_Listener:
 
   def pc2callback(self, pc_msg):
     try:
-      rospy.loginfo("%s:pc2callback-try>> successful" % script_name)
-
-
-
-
-
-
-      timeold = datetime.now()
+      # rospy.loginfo("%s:pc2callback-try>> successful" % script_name)
+      # timeold = datetime.now()
       pcd = pypcd.PointCloud.from_msg(pc_msg)
-
-
-
-
 
       # for x in int_data:
       #   test = x[3]
@@ -84,7 +74,7 @@ class rs_ply_Listener:
       # xyzrgb = np.hstack((xyz, rgb))
       # df = pd.DataFrame(xyzrgb, columns=["x", "y", "z", "r", "g","b"],)
 
-      rospy.loginfo("ros time: %s" % (str(rospy.Time.now())))
+      # rospy.loginfo("ros time: %s" % (str(rospy.Time.now())))
       stamp = str(rospy.Time.now()).zfill(20)
       stamp = "seq-"+str(pc_msg.header.seq)+ \
               "_sec-"+str(pc_msg.header.stamp.secs)+ \
@@ -92,14 +82,14 @@ class rs_ply_Listener:
               "_rostime-"+stamp
       # # rospy.loginfo("%s:pc2callback-try>> stamp: %s" % (script_name, stamp))
       fname = os.path.join(self.sav_path, "%s_%s.pcd" % (frametype, stamp))
-      rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
+      # rospy.loginfo("%s:pc2callback-try>> fname: %s" % (script_name, fname))
 
       pcd.save_pcd(fname, compression='binary_compressed')
       # pcd.save_pcd(fname)
       # df.to_csv(fname, index=False)
 
-      proctime = datetime.now() - timeold
-      rospy.loginfo("process time: %s" %  str( proctime ))
+      # proctime = datetime.now() - timeold
+      # rospy.loginfo("process time: %s" %  str( proctime ))
       # rospy.loginfo("df.head(): %s" % str( df.head() ))
 
       rospy.loginfo("Saved point cloud to %s" % (fname))
