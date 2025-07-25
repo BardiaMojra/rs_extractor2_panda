@@ -16,6 +16,7 @@ import baxter_interface
 import numpy as np
 import struct
 import time
+import threading
 # nbug
 import pdb
 
@@ -372,15 +373,44 @@ class arm_cam_calib_manager(object): # arm-cam calibration manager
           self._rs.disable()
       return True
 
+pcd_topic
+
+class pcd_manager:
+  def __init__(self, topic_name=pcd_topic):
+        self.topic_name = topic_name
+        self.latest_msg = None
+        self.lock = threading.Lock()
+
+        rospy.Subscriber(self.topic_name, PointCloud2, self._callback)
+        rospy.loginfo("Subscribed to point cloud topic: %s" % self.topic_name)
+
+    def _callback(self, msg):
+        with self.lock:
+            self.latest_msg = msg
+            rospy.logdebug("PointCloud2 message received.")
+
+    def poll_pointcloud(self):
+        with self.lock:
+            if self.latest_msg is None:
+                rospy.logwarn("No PointCloud2 message received yet.")
+                return None
+
+            # Convert to list of points (x, y, z) - ignore other fields for simplicity
+            cloud_points = list(pc2.read_points(self.latest_msg, field_names=("x", "y", "z"), skip_nans=True))
+            rospy.loginfo("Returning %d points from PointCloud2." % len(cloud_points))
+            return cloud_points
 
 
 
 def main():
 
+  ## -------------------------------------------------------------- init node
   rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
   rospy.init_node(node_name, anonymous=True)
-  calibrator = arm_cam_calib_manager()
 
+
+  calibrator = arm_cam_calib_manager()
+  pcd_man = pcd_manager()
   # manipulator.gen_waypoints()
   # manipulator.load_waypoints()
   # manipulator.load_init_pose_fromFile()
@@ -389,17 +419,7 @@ def main():
 
   calibrator.load_waypoints_fromFile()
 
-
-
-  rospy.loginfo("[%s]:Generated %s waypoints and joint angles successfully. \
-    \n In %s seconds will begin arm movement.\n" % (script_name, waypoints_num, \
-      post_wp_gen_sleep_secs))
-
-  rospy.sleep(post_wp_gen_sleep_secs)
-
-  # manipulaor.gen_traj()
-  # manipulator.exec_all_wps(manipulator.waypoints)
-  calibrator.exec_calibration(calibrator.waypoints)
+  calibrator.exec_calibration(calibrator.waypoints, pcd_man)
 
 
   rospy.loginfo("[%s]: Baxter arm camera calibration completed successfully." % script_name)
