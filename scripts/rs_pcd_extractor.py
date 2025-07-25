@@ -43,7 +43,7 @@ frametype = "pcd"
 #script_path = __file__
 script_name = os.path.basename(__file__)
 
-class rs_ply_Listener:
+class rs_pcd_Listener:
   def __init__(self, topic, sav_path):
     self.topic = topic
     self.sav_path = sav_path
@@ -114,7 +114,7 @@ def main():
   args = parser.parse_args(rospy.myargv()[1:])
 
   ## init dirs
-  rospy.loginfo("rs_ply_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
+  rospy.loginfo("rs_pcd_extractor.py:info_01>> use_time_for_extraction_dir: %s" % str(use_stamp_for_extraction_dir))
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")
@@ -128,9 +128,9 @@ def main():
     os.makedirs(sav_path)
     rospy.loginfo("info_02>> make dir: %s" % sav_path)
 
-  rospy.init_node("rs_ply_extractor_node", anonymous=True)
+  rospy.init_node("rs_pcd_extractor_node", anonymous=True)
 
-  listener = rs_ply_Listener(topic, sav_path)
+  listener = rs_pcd_Listener(topic, sav_path)
   rospy.spin()
 
   # end of main()

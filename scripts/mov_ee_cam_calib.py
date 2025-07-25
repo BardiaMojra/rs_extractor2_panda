@@ -15,7 +15,7 @@ import os
 import baxter_interface
 import numpy as np
 import struct
-
+import time
 # nbug
 import pdb
 
@@ -39,14 +39,16 @@ limb = "left" # right or left
 # limb = "right" # right or left
 speed = 0.3 # 0.0 to 1.0
 accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
-node_name = "baxter_ee_auto_mover_%s" % limb
+node_name = "baxter_ee_cam_auto_calibration_%s" % limb
 script_name = os.path.basename(__file__)
 post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
-loop_lim = 0
-waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob_calib_wps_001.txt"
+# loop_lim = 0
+
 init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
+# --- --------------------- waypoint file
+waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob_calib_wps_001.txt"
 # lee_cam_calib_fname = "lee_rob_calib_wps_001.txt"
 
 
@@ -59,9 +61,6 @@ test_waypoints = np.array([
 [0.467657276182, 1.30792926588, 0.562434023692], # - forward center
 [0.467657276182, 1.30792926588, 0.178372998695] # - forward center bottom
 ])
-
-
-
 
 lattice_pts = 10
 wps_a = test_waypoints[0,:]
@@ -83,8 +82,8 @@ z_min = 0
 z_max = 1
 
 
-# ----------------------------------------------------- waypoint manager class
-class waypoint_manipulation_manager(object): # waypoint manager
+# --------------------------------------------------- arm-cam calibration class
+class arm_cam_calib_manager(object): # arm-cam calibration manager
   def __init__(self):
     # ------------------------------------------- General
     self._speed = speed
@@ -98,20 +97,16 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._z_max = z_max
 
 
-    # ------------- init mov_ee node
-
-
+    ## --------------------------------------------------------------- arm init
     # ------------- Create baxter_interface limb instance
     self._arm = limb
     self._limb = baxter_interface.Limb(self._arm)
-
     # --------------------------  Verify robot is enabled
     print("Getting robot state... ")
     self._rs = baxter_interface.RobotEnable()
     self._init_state = self._rs.state().enabled
     print("Enabling robot... ")
     self._rs.enable()
-
     # -----------------------------  Create Navigator I/O
     self._navigator_io = baxter_interface.Navigator(self._arm)
 
@@ -122,6 +117,30 @@ class waypoint_manipulation_manager(object): # waypoint manager
                         + "/PositionKinematicsNode/IKService"
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
+
+
+    # ---------------------------------------------------------- init output dir
+    ## init dirs
+    rospy.loginfo("%s:info_01>> use_time_for_extraction_dir: %s" % (script_name, str(use_stamp_for_extraction_dir)))
+  if use_stamp_for_extraction_dir:
+    now = datetime.now()
+    dttag = now.strftime("_%Y-%m-%d_%H-%M")
+    sav_dir = args.filename + dttag
+  else:
+    sav_dir = args.filename
+
+  sav_path = os.path.join(sav_dir,frametype)
+
+  if not os.path.exists(sav_path):
+    os.makedirs(sav_path)
+    rospy.loginfo("info_02>> make dir: %s" % sav_path)
+    ## --------------------------------------------------------- realsense init
+
+  listener = rs_pcd_dio_Listener(sav_path)
+  rospy.spin()
+
+
+    # end of __init__()
 
 
   def load_init_pose_fromVar(self):
@@ -142,10 +161,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
     # xyz = np.loadtxt(waypoints_npfile, delimiter=",")
     xyz = np.array(test_waypoints)
 
-
-
-
-
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
     # print("load_waypoints(): xyz: %s:" % xyz )
@@ -155,7 +170,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.waypoints = xyzxyzw
     return self.waypoints
 
-  def load_init_pose_fromFile(self):
+  def load_init_pose_fromFile(self, waypoints_npfile=waypoints_npfile):
     xyz = np.loadtxt(waypoints_npfile, delimiter=",")
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
@@ -166,7 +181,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.waypoints = xyzxyzw[0,:]
     return self.waypoints
 
-  def load_waypoints(self):
+  def load_waypoints_fromFile(self):
 
     xyz = np.loadtxt(waypoints_npfile, delimiter=",")
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
@@ -212,11 +227,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
   def exec_wp(self, waypoint):
-    """
-    Computes inverse kinematics for a given 6D pose
-    """
+    """ Computes inverse kinematics for a given 6D pose """
     # pdb.set_trace()
-
     # create the ROS msg
     hdr = Header(stamp=rospy.Time.now(), frame_id='base')
     poses = {
@@ -253,9 +265,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
       #   ),
       # ),
     }
-
     print("ee pose: %s" % str(poses))
-
     # ---------------------------- move end-effector
     # self.ikreq.pose_stamp = []
     # self.ikreq.pose_stamp.append(poses[limb])
@@ -263,74 +273,56 @@ class waypoint_manipulation_manager(object): # waypoint manager
     try:
       rospy.wait_for_service(self.ik_nodespace, 5.0)
       resp = self.iksvc(self.ikreq)
-
       print("try:")
       print(" IK resp: %s" % str(resp))
       IK_jointangles_names = resp.joints[0].name
       # pdb.set_trace()
       IK_jointangles = resp.joints[0].position
       IK_solValid = resp.isValid
-
       # print("IK solution: joint names: %s" % str(IK_jointangles_names))
       # print("IK solution: joint angles: %s" % str(IK_jointangles))
       # print("IK solution: valid: %s" % str(IK_solValid))
-
-
       # pdb.set_trace()
-
       print("\n\nMove to: joint angles: %s" % str(IK_jointangles))
-
       # Set joint position speed ratio for execution
       self._limb.set_joint_position_speed(self._speed)
-
       limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
       self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
                                             threshold=self._accuracy)
-
       print("MOVED???\n\n\n")
-
       # pdb.set_trace()
 
-      #
 
-    except (rospy.ServiceException, rospy.ROSException), e:
+
+    except (rospy.ServiceException, rospy.ROSException) as e:
       rospy.logerr("Service call failed: %s" % (e,))
-      print("except: %s", e)
-      print("except: %s", rospy.ServiceException)
-      print("except: %s", rospy.ROSException)
-
-
-
-
+      print("waypoint failed IK: %s" % str(waypoint))
+      print("except: %s" % e)
+      print("except: %s" % rospy.ServiceException)
+      print("except: %s" % rospy.ROSException)
       return 1
-
     # Check if result valid, and type of seed ultimately used to get solution
     # convert rospy's string representation of uint8[]'s to int's
-    resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
-                               resp.result_type)
+    resp_seeds = struct.unpack('<%dB' % len(resp.result_type), resp.result_type)
     if (resp_seeds[0] != resp.RESULT_INVALID):
-
       print("IK valid: %s" % str(IK_solValid))
-
-      seed_str = {
-                  self.ikreq.SEED_USER: 'User Provided Seed',
+      seed_str = {self.ikreq.SEED_USER: 'User Provided Seed',
                   self.ikreq.SEED_CURRENT: 'Current Joint Angles',
                   self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
                   }.get(resp_seeds[0], 'None')
-      print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
-            (seed_str,))
+      print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" % seed_str,)
       # Format solution into Limb API-compatible dictionary
       limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-      print("\nIK Joint Solution:\n %s", limb_joints)
+      print("\nIK Joint Solution:\n %s" % limb_joints)
       print("------------------")
-      print("Response Message:\n %s", resp)
+      print("Response Message:\n %s" % resp)
     else:
       print("INVALID POSE - No Valid Joint Solution Found.")
     return
     # end of exec_wp()
 
 
-  def exec_all_wps(self, waypoints):
+  def exec_calibration(self, waypoints):
     """
     Computes joint angles for a given list of 6D poses
     """
@@ -338,6 +330,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     pdb.set_trace()
     for waypoint in waypoints:
       self.exec_wp(waypoint)
+      self.calib_wp_pcd_perception(waypoint)
 
     return
 
@@ -384,17 +377,17 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 def main():
 
-
   rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
   rospy.init_node(node_name, anonymous=True)
-  manipulator = waypoint_manipulation_manager()
+  calibrator = arm_cam_calib_manager()
 
   # manipulator.gen_waypoints()
   # manipulator.load_waypoints()
   # manipulator.load_init_pose_fromFile()
   # pdb.set_trace()
   # manipulator.load_init_pose_fromVar()
-  manipulator.load_waypoints_var()
+
+  calibrator.load_waypoints_fromFile()
 
 
 
@@ -406,24 +399,18 @@ def main():
 
   # manipulaor.gen_traj()
   # manipulator.exec_all_wps(manipulator.waypoints)
-  manipulator.exec_all_wps(manipulator.waypoints)
-
-  # manipulator.exec_traj()
-
-  rospy.loginfo("[%s]: Node initialized successfully." % script_name)
-  # manipulator = Waypoints(args.limb, args.speed, args.accuracy)
+  calibrator.exec_calibration(calibrator.waypoints)
 
 
-  # Begin example program
-  # manipulator.record()
-  # manipulator.playback()
+  rospy.loginfo("[%s]: Baxter arm camera calibration completed successfully." % script_name)
 
   # Register clean shutdown
-  manipulator.clean_shutdown()
-  rospy.on_shutdown(manipulator.clean_shutdown)
-
-
+  calibrator.clean_shutdown()
+  rospy.on_shutdown(calibrator.clean_shutdown)
 
 
 if __name__ == '__main__':
-    main()
+  start_time = time.time() # time init
+  main() # ------------------------------------------------------------- main()
+  end_time = time.time() # time end
+  print("Total time: ", end_time - start_time)
