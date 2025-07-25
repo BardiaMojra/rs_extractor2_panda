@@ -68,7 +68,6 @@ lattice_pts = 10
 wps_a = test_waypoints[0,:]
 wps_b = test_waypoints[1,:]
 
-
 # ------------------------------------------------ gripper orientation - fixed
 rot_x =-0.583028843698
 rot_y = 0.407520456862
