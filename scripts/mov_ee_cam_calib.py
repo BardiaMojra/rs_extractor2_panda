@@ -122,7 +122,8 @@ class arm_cam_calib_manager(object): # arm-cam calibration manager
 
     # ---------------------------------------------------------- init output dir
     ## init dirs
-    rospy.loginfo("%s:info_01>> use_time_for_extraction_dir: %s" % (script_name, str(use_stamp_for_extraction_dir)))
+    rospy.loginfo("%s:info_01>> use_time_for_extraction_dir: %s" % \
+                 (script_name, str(use_stamp_for_extraction_dir)))
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")
