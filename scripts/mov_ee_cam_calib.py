@@ -17,6 +17,14 @@ import numpy as np
 import struct
 import time
 import threading
+import rospy
+from sensor_msgs.msg import PointCloud2
+from baxter_core_msgs.msg import DigitalIOState
+from cv_bridge import CvBridge, CvBridgeError
+import pypcd
+import argparse
+import os
+from datetime import datetime
 # nbug
 import pdb
 
@@ -36,6 +44,9 @@ from baxter_core_msgs.srv import (
 
 
 # --------------------------------------------------------------------- config
+
+
+
 limb = "left" # right or left
 # limb = "right" # right or left
 speed = 0.3 # 0.0 to 1.0
@@ -45,7 +56,11 @@ script_name = os.path.basename(__file__)
 post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
 # loop_lim = 0
-
+sav_to_file_en = True
+use_stamp_for_extraction_dir = True
+frametype = "pcd"
+topic_pcd = "/camera/depth/color/points"
+topic_dio = "/robot/digital_io/left_button_show/state"
 init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
 # --- --------------------- waypoint file
@@ -81,6 +96,37 @@ y_min = 0
 y_max = 1
 z_min = 0
 z_max = 1
+
+# ------------------------------------------------------- pcd poller class
+class pcd_poller:
+  def __init__(self, topic_name=topic_pcd):
+    self.topic_name = topic_name
+    self.latest_msg = None
+    self.lock = threading.Lock()
+
+    rospy.Subscriber(self.topic_name, PointCloud2, self._callback)
+    rospy.loginfo("Subscribed to point cloud topic: %s" % self.topic_name)
+
+  def _callback(self, msg):
+    with self.lock:
+      self.latest_msg = msg
+      rospy.logdebug("PointCloud2 message received.")
+
+
+
+
+
+
+
+  def poll_pointcloud(self):
+    with self.lock:
+      if self.latest_msg is None:
+        rospy.logwarn("No PointCloud2 message received yet.")
+        return None
+      # Convert to list of points (x, y, z) - ignore other fields for simplicity
+      cloud_points = list(pc2.read_points(self.latest_msg, field_names=("x", "y", "z"), skip_nans=True))
+      rospy.loginfo("Returning %d points from PointCloud2." % len(cloud_points))
+      return cloud_points
 
 
 # --------------------------------------------------- arm-cam calibration class
