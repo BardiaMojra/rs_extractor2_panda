@@ -73,7 +73,7 @@ def main():
                                    description=main.__doc__,
                                    epilog=epilog)
   required = parser.add_argument_group('required arguments')
-  required.add_argument('-sp', '--sav_path', dest='filename', required=True,
+  required.add_argument('-sp', '--sav_path', dest='sav_path', required=True,
                         help='the file name to record to')
   parser.add_argument('-r', '--record-rate', type=int, default=100, metavar='RECORDRATE',
                       help='rate at which to record (default: 100)'    )
@@ -85,19 +85,19 @@ def main():
   if use_stamp_for_extraction_dir:
     now = datetime.now()
     dttag = now.strftime("_%Y-%m-%d_%H-%M")
-    sav_dir__ = args.sav_path + dttag
+    sav_dir = args.sav_path + dttag
   else:
-    sav_dir__ = args.sav_path
+    sav_dir = args.sav_path
 
-  sav_dir__ = os.path.join(sav_dir__,frametype)
+  sav_dir = os.path.join(sav_dir,frametype)
 
-  if not os.path.exists(sav_dir__):
-    os.makedirs(sav_dir__)
-    rospy.loginfo("info_02>> make dir: %s" % sav_dir__)
+  if not os.path.exists(sav_dir):
+    os.makedirs(sav_dir)
+    rospy.loginfo("info_02>> make dir: %s" % sav_dir)
 
   rospy.init_node("rs_sync_pcd_extractor_node", anonymous=True)
 
-  listener = rs_pcd_dio_Listener(sav_dir__)
+  listener = rs_pcd_dio_Listener(sav_dir)
   rospy.spin()
 
   # end of main()
