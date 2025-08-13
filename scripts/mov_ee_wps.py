@@ -44,7 +44,6 @@ node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
 post_wp_gen_sleep_secs = 1 # seconds
 waypoints_num = 100 # number of 6D waypoints
-loop_lim = 0
 waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
 init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
@@ -53,8 +52,9 @@ init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
 # ----------------------- test waypoints
 # test 03 - forward top - forward bottom
-# bags/test_003_ft-fb_r001.bag
-test_loop = 5
+# bags/test_003_fct-fcb_r001.bag
+# test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
 [0.467657276182, 1.30792926588, 0.649581371762], # - forward center top
 [0.467657276182, 1.30792926588, 0.562434023692], # - forward center
@@ -139,7 +139,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.waypoints = xyzxyzw.transpose()
     return self.waypoints
 
-  def load_waypoints_var(self):
+  def load_waypoints_var(self, test_waypoints, loop_lim):
     # xyz = np.loadtxt(waypoints_npfile, delimiter=",")
     xyz = np.array(test_waypoints)
 
@@ -149,11 +149,17 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
+
+
     # print("load_waypoints(): xyz: %s:" % xyz )
     # print("load_waypoints(): xyzw: %s:" % xyzw )
     # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
     # pdb.set_trace()
-    self.waypoints = xyzxyzw
+    wps = xyzxyzw.copy()
+
+    for i in range(loop_lim-1):
+      wps = np.vstack((wps, xyzxyzw))
+    self.waypoints = wps
     return self.waypoints
 
   def load_init_pose_fromFile(self):
@@ -336,7 +342,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     Computes joint angles for a given list of 6D poses
     """
     # joint_angles = list()
-    pdb.set_trace()
+    # pdb.set_trace()
+
     for waypoint in waypoints:
       self.exec_wp(waypoint)
 
@@ -395,7 +402,7 @@ def main():
   # manipulator.load_init_pose_fromFile()
   # pdb.set_trace()
   # manipulator.load_init_pose_fromVar()
-  manipulator.load_waypoints_var()
+  manipulator.load_waypoints_var(test_waypoints, loop_lim)
 
 
 
