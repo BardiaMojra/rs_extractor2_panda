@@ -4,7 +4,7 @@
 
 # test 01 - front center - back center
 # bags/test_001_fc-bc_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
 [0.467657276182, 1.30792926588, 0.562434023692], # - forward center
 [0.467657276182,0.914465042312, 0.562434023692]  # - back center
@@ -12,23 +12,23 @@ test_waypoints = np.array([
 
 # test 02 - back top - back bottom
 # bags/test_002_bt-bb_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
-[0.467657276182, 1.03632715358, 0.709581371762], # - back center top
+[0.467657276182, 1.03632715358, 0.659581371762], # - back center top
 [0.467657276182, 1.03632715358, 0.178372998695] # - back center bottom
 ])
 
 # test 03 - forward top - forward bottom
 # bags/test_003_ft-fb_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
 [0.467657276182, 1.30792926588, 0.649581371762], # - forward center top
 [0.467657276182, 1.30792926588, 0.178372998695] # - forward center bottom
 ])
 
-# test 04 - center right - center center -- misaligned
+# test 04 - center right - center center
 # bags/test_004_cr-cc_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
 [0.703924448319,  1.03632715358, 0.562434023692], # - center right
 [0.467657276182,  1.03632715358, 0.562434023692], # - center center
@@ -36,17 +36,18 @@ test_waypoints = np.array([
 
 # test 05 - center right - center left
 # bags/test_005_cr-cl_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
 [0.703924448319, 1.03632715358, 0.562434023692], # - center right
 [0.204877330377, 1.03632715358, 0.502613267312], # - center left
 ])
 
+
 # test 06 - center top - center bottom
 # bags/test_006_ct-cb_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
-[0.467657276182, 1.03632715358, 0.70], # - center top
+[0.467657276182, 1.03632715358, 0.65], # - center top
 [0.467657276182, 1.03632715358, 0.30], # - center bottom
 ])
 
@@ -54,10 +55,10 @@ test_waypoints = np.array([
 
 # test 07 - center top right - center top left
 # bags/test_007_ctr-ctl_r001.bag
-test_loop = 5
+loop_lim = 5
 test_waypoints = np.array([
-[0.594536179889, 1.03632715358, 0.70], # - center top right
-[0.223168858916, 1.03632715358, 0.70], # - center top left
+[0.594536179889, 1.03632715358, 0.65], # - center top right
+[0.223168858916, 1.03632715358, 0.65], # - center top left
 ])
 
 

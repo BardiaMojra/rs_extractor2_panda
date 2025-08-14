@@ -67,9 +67,26 @@ test_waypoints = np.array([
 ])
 
 
+# test 03 - forward top - forward bottom
+# bags/test_003_fct-fcb_r001.bag
+# test_loop = 5
+loop_lim = 5
+test_waypoints = np.array([
+[0.467657276182, 1.30792926588, 0.649581371762], # - forward center top
+[0.467657276182, 1.30792926588, 0.562434023692], # - forward center
+[0.467657276182, 1.30792926588, 0.178372998695] # - forward center bottom
+])
+
+
+
 [0.467657276182, 1.30792926588, 0.562434023692], # - forward center
 [0.467657276182, 1.03632715358, 0.562434023692], # - center center
 [0.467657276182,0.914465042312, 0.562434023692], # - back center
+[0.467657276182, 1.03632715358, 0.562434023692], # - center center
+
+
+
+
 ])
 
 

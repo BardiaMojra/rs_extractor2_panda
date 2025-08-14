@@ -50,18 +50,14 @@ init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
 
 
-# ----------------------- test waypoints
-# test 03 - forward top - forward bottom
-# bags/test_003_fct-fcb_r001.bag
-# test_loop = 5
+# ------------------------------------------------- test waypoints
+# test 07 - center top right - center top left
+# bags/test_007_ctr-ctl_r001.bag
 loop_lim = 5
 test_waypoints = np.array([
-[0.467657276182, 1.30792926588, 0.649581371762], # - forward center top
-[0.467657276182, 1.30792926588, 0.562434023692], # - forward center
-[0.467657276182, 1.30792926588, 0.178372998695] # - forward center bottom
+[0.594536179889, 1.03632715358, 0.65], # - center top right
+[0.223168858916, 1.03632715358, 0.65], # - center top left
 ])
-
-
 
 
 lattice_pts = 10
