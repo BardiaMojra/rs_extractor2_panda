@@ -57,10 +57,44 @@ test_waypoints = np.array([
 # bags/test_007_ctr-ctl_r001.bag
 loop_lim = 5
 test_waypoints = np.array([
-[0.594536179889, 1.03632715358, 0.65], # - center top right
-[0.223168858916, 1.03632715358, 0.65], # - center top left
+[0.654536179889, 1.03632715358, 0.55], # - center top right
+[0.223168858916, 1.03632715358, 0.55], # - center top left
+])
+
+# test 08 - left center top - left center down
+# bags/test_008_lct-lcd_r001.bag
+loop_lim = 5
+test_waypoints = np.array([
+[0.223168858916, 1.03632715358, 0.55], # - left center top
+[0.223168858916, 1.03632715358, 0.30], # - left center bottom
 ])
 
 
+# test 09 - left mid-forward top - left mid-forward down
+# bags/test_009_lmft-lmfd_r001.bag
+loop_lim = 5
+test_waypoints = np.array([
+[0.223168858916, 1.18632715358, 0.55], # - left mid-forward top
+[0.223168858916, 1.18632715358, 0.30], # - left mid-forward bottom
+])
+
+# test 10 - left forward top - left forward down
+# bags/test_010_lft-lfd_r001.bag
+loop_lim = 5
+test_waypoints = np.array([
+[0.223168858916, 1.30632715358, 0.55], # - left forward top
+[0.223168858916, 1.30632715358, 0.30], # - left forward bottom
+])
+
+
+
+
+# test 09 - right center top - right center down
+# bags/test_009_rct-rcd_r001.bag
+loop_lim = 5
+test_waypoints = np.array([
+[0.654536179889, 1.03632715358, 0.55], # - right center top
+[0.654536179889, 1.03632715358, 0.30], # - right center bottom
+])
 
 # end of file

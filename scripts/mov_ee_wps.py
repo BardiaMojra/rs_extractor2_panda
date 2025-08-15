@@ -51,12 +51,12 @@ init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
 
 
 # ------------------------------------------------- test waypoints
-# test 07 - center top right - center top left
-# bags/test_007_ctr-ctl_r001.bag
+# test 08 - left center top - left center down
+# bags/test_008_lct-lcd_r001.bag
 loop_lim = 5
 test_waypoints = np.array([
-[0.594536179889, 1.03632715358, 0.65], # - center top right
-[0.223168858916, 1.03632715358, 0.65], # - center top left
+[0.223168858916, 1.03632715358, 0.55], # - left center top
+[0.223168858916, 1.03632715358, 0.30], # - left center bottom
 ])
 
 
