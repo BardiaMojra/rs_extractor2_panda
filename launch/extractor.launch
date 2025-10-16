@@ -31,7 +31,7 @@
 
   <group>
     <!-- test config -->
-    <arg name="test_ID" default="calib_004_01" />
+    <arg name="test_ID" default="test_002_bt-bb_r004" />
     <arg name="test_dir" value="/home/smerx/bag_out/"/>
     <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 

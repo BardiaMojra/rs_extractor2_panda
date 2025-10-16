@@ -296,9 +296,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
       #
 
-    except (rospy.ServiceException, rospy.ROSException), e:
-      rospy.logerr("Service call failed: %s" % (e,))
-      print("except: %s", e)
+    except (rospy.ServiceException, rospy.ROSException), e: # type: ignore
+      rospy.logerr("Service call failed: %s" % (e,)) # type: ignore
+      print("except: %s", e) # type: ignore
       print("except: %s", rospy.ServiceException)
       print("except: %s", rospy.ROSException)
 

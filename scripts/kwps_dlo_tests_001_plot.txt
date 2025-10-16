@@ -1,0 +1,100 @@
+# dlo test episodes
+
+[0.467657276182, 1.03632715358, 0.562434023692], # - center center
+
+# test 01 - front center - back center
+# bags/test_001_fc-bc_r001.bag
+loop_lim = 5
+test_001_fc-bc_r001 = np.array([
+[0.467657276182, 1.30792926588, 0.562434023692], # - forward center
+[0.467657276182,0.914465042312, 0.562434023692]  # - back center
+])
+
+# test 02 - back top - back bottom
+# bags/test_002_bt-bb_r001.bag
+loop_lim = 5
+test_002_bt-bb_r001 = np.array([
+[0.467657276182, 1.03632715358, 0.659581371762], # - back center top
+[0.467657276182, 1.03632715358, 0.178372998695] # - back center bottom
+])
+
+# test 03 - forward top - forward bottom
+# bags/test_003_ft-fb_r001.bag
+loop_lim = 5
+test_003_ft-fb_r001 = np.array([
+[0.467657276182, 1.30792926588, 0.649581371762], # - forward center top
+[0.467657276182, 1.30792926588, 0.178372998695] # - forward center bottom
+])
+
+# test 04 - center right - center center
+# bags/test_004_cr-cc_r001.bag
+loop_lim = 5
+test_004_cr-cc_r001 = np.array([
+[0.703924448319,  1.03632715358, 0.562434023692], # - center right
+[0.467657276182,  1.03632715358, 0.562434023692], # - center center
+])
+
+# test 05 - center right - center left
+# bags/test_005_cr-cl_r001.bag
+loop_lim = 5
+test_005_cr-cl_r001 = np.array([
+[0.703924448319, 1.03632715358, 0.562434023692], # - center right
+[0.204877330377, 1.03632715358, 0.502613267312], # - center left
+])
+
+
+# test 06 - center top - center bottom
+# bags/test_006_ct-cb_r001.bag
+loop_lim = 5
+test_006_ct-cb_r001 = np.array([
+[0.467657276182, 1.03632715358, 0.65], # - center top
+[0.467657276182, 1.03632715358, 0.30], # - center bottom
+])
+
+
+
+# test 07 - center top right - center top left
+# bags/test_007_ctr-ctl_r001.bag
+loop_lim = 5
+test_007_ctr-ctl_r001 = np.array([
+[0.654536179889, 1.03632715358, 0.55], # - center top right
+[0.223168858916, 1.03632715358, 0.55], # - center top left
+])
+
+# test 08 - left center top - left center down
+# bags/test_008_lct-lcd_r001.bag
+loop_lim = 5
+test_008_lct-lcd_r001 = np.array([
+[0.223168858916, 1.03632715358, 0.55], # - left center top
+[0.223168858916, 1.03632715358, 0.30], # - left center bottom
+])
+
+
+# test 09 - left mid-forward top - left mid-forward down
+# bags/test_009_lmft-lmfd_r001.bag
+loop_lim = 5
+test_009_lmft-lmfd_r001 = np.array([
+[0.223168858916, 1.18632715358, 0.55], # - left mid-forward top
+[0.223168858916, 1.18632715358, 0.30], # - left mid-forward bottom
+])
+
+# test 10 - left forward top - left forward down
+# bags/test_010_lft-lfd_r001.bag
+loop_lim = 5
+test_010_lft-lfd_r001 = np.array([
+[0.223168858916, 1.30632715358, 0.55], # - left forward top
+[0.223168858916, 1.30632715358, 0.30], # - left forward bottom
+])
+
+
+
+
+# test 09 - right center top - right center down
+# bags/test_009_rct-rcd_r001.bag
+loop_lim = 5
+test_waypoints = np.array([
+[0.654536179889, 1.03632715358, 0.55], # - right center top
+[0.654536179889, 1.03632715358, 0.30], # - right center bottom
+])
+
+# end of file
