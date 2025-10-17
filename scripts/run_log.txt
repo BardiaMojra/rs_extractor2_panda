@@ -1,0 +1,90 @@
+[2025-10-17 16:39:28] === ROS Automated Test Run Started ===
+[2025-10-17 16:39:28] ✅ Loaded 100 trajectories from ./trajectories.json
+[2025-10-17 16:39:28] 
+=== Starting test_058 ===
+[2025-10-17 16:39:28] 
+--- Recording iteration 1 for test_058 ---
+[2025-10-17 16:39:28] ▶ Running: rosrun rs_extractor2 mov_ee_init_pos.py
+[2025-10-17 16:39:31] Getting robot state... 
+Enabling robot... 
+[INFO] [1760737169.875522]: Robot Enabled
+[INFO] [1760737169.938957]: [mov_ee_init_pos.py]:Generated 100 waypoints and joint angles successfully.     
+ In 1 seconds will begin arm movement.
+
+ee pose: {'left': header: 
+  seq: 0
+  stamp: 
+    secs: 1760737170
+    nsecs: 942975044
+  frame_id: "base"
+pose: 
+  position: 
+    x: [0.46765728]
+    y: [1.03632715]
+    z: [0.56243402]
+  orientation: 
+    x: -0.583028843698
+    y: 0.407520456862
+    z: 0.269104916197
+    w: 0.649297303809}
+try:
+ IK resp: joints: 
+  - 
+    header: 
+      seq: 0
+      stamp: 
+        secs: 0
+        nsecs:         0
+      frame_id: ''
+    name: 
+      - left_s0
+      - left_s1
+      - left_e0
+      - left_e1
+      - left_w0
+      - left_w1
+      - left_w2
+    position: [1.0584319019339579, -1.1277245737512906, -1.2879815588839012, 1.8626869217500432, 2.2861650883838633, 1.0049500302787775, -2.601183246675557]
+    velocity: []
+    effort: []
+isValid: [True]
+result_type: [2]
+
+
+Move to: joint angles: (1.0584319019339579, -1.1277245737512906, -1.2879815588839012, 1.8626869217500432, 2.2861650883838633, 1.0049500302787775, -2.601183246675557)
+MOVED???
+
+
+
+IK valid: [True]
+SUCCESS - Valid Joint Solution Found from Seed Type: Current Joint Angles
+('\nIK Joint Solution:\n %s', {'left_w0': 2.2861650883838633, 'left_w1': 1.0049500302787775, 'left_w2': -2.601183246675557, 'left_e0': -1.2879815588839012, 'left_e1': 1.8626869217500432, 'left_s0': 1.0584319019339579, 'left_s1': -1.1277245737512906})
+------------------
+('Response Message:\n %s', joints: 
+  - 
+    header: 
+      seq: 0
+      stamp: 
+        secs: 0
+        nsecs:         0
+      frame_id: ''
+    name: 
+      - left_s0
+      - left_s1
+      - left_e0
+      - left_e1
+      - left_w0
+      - left_w1
+      - left_w2
+    position: [1.0584319019339579, -1.1277245737512906, -1.2879815588839012, 1.8626869217500432, 2.2861650883838633, 1.0049500302787775, -2.601183246675557]
+    velocity: []
+    effort: []
+isValid: [True]
+result_type: [2])
+[INFO] [1760737170.954415]: [mov_ee_init_pos.py]: Node initialized successfully.
+
+Exiting example...
+
+Exiting example...
+[2025-10-17 16:39:31] ✅ Finished: rosrun rs_extractor2 mov_ee_init_pos.py
+[2025-10-17 16:39:33] ❌ ERROR: 'ascii' codec can't decode byte 0xf0 in position 0: ordinal not in range(128)
