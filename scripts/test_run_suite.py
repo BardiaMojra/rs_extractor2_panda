@@ -1,110 +1,184 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Automated ROS test run suite (Python 2.7 UTF-8 safe)
-
-This script:
- - Loads trajectories from a JSON file (name → waypoints)
- - For each test trajectory:
-     1. Moves robot to initial position
-     2. Starts rosbag recording in a new terminal
-     3. Executes waypoint motion
-     4. Stops rosbag recording
-     5. Repeats N times per test
+test_run_suite.py
+Runs and manages multiple ROS test sequences with resume capability.
+Compatible with Python 2.7
 """
 
 import os
 import sys
-import json
 import time
+import json
 import subprocess
+import signal
+import datetime
 
-# ----------------------------------------------------------------- UTF-8 fix
+# --- Enforce UTF-8 for Python 2.7 ---
 reload(sys)
 sys.setdefaultencoding('utf-8')
 
-# ----------------------------------------------------------------- Parameters
-TRAJECTORY_FILE = "trajectories.json"
-BAGS_DIR = "/home/smerx/bags"
-NUM_REPEATS = 3  # recordings per test
-SLEEP_AFTER_INIT = 2
-SLEEP_AFTER_MOVE = 2
+# --- CONFIG ---
+OUTPUT_DIR = "/home/smerx/bags"
+LOG_FILE = os.path.join(OUTPUT_DIR, "test_run_log.json")
+TRAJECTORIES_FILE = "/home/smerx/ros_ws/src/rs_extractor2/scripts/trajectories.json"
 
-# ----------------------------------------------------------------- Utilities
+# --- HELPERS ---
 def log(msg):
-    """Safe print for UTF-8"""
-    try:
-        sys.stdout.write(msg + "\n")
-        sys.stdout.flush()
-    except Exception:
-        sys.stdout.write((msg.decode('utf-8', 'ignore') if isinstance(msg, str) else str(msg)) + "\n")
+    """Timestamped log message"""
+    timestamp = datetime.datetime.now().strftime("[%Y-%m-%d %H:%M:%S]")
+    print("%s %s" % (timestamp, msg))
+    sys.stdout.flush()
+
+def load_json(file_path):
+    if not os.path.exists(file_path):
+        return {}
+    with open(file_path, "r") as f:
+        return json.load(f)
+
+def save_json(data, file_path):
+    with open(file_path, "w") as f:
+        json.dump(data, f, indent=2)
 
 def run_cmd_blocking(cmd):
-    """Run a command and wait until it completes"""
-    log("▶️  Running: %s" % cmd)
-    ret = os.system(cmd)
-    if ret != 0:
-        log("⚠️  Command failed: %s" % cmd)
-    return ret
+    """Run command and wait for it to complete"""
+    log("Running: %s" % cmd)
+    ret = subprocess.call(cmd, shell=True)
+    return ret == 0
 
 def run_in_new_terminal(cmd):
-    """Open a new gnome-terminal and run a command"""
+    """Launch command in a new GNOME terminal and return Popen object"""
     full_cmd = "gnome-terminal -- bash -c '%s; exec bash'" % cmd
-    log("🖥️  Opening new terminal: %s" % full_cmd)
-    return subprocess.Popen(full_cmd, shell=True)
+    log("Opening new terminal: %s" % cmd)
+    return subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
 
-def kill_rosbag():
-    """Terminate all active rosbag record processes"""
-    log("🛑  Stopping rosbag record ...")
-    os.system("pkill -f 'rosbag record'")
+def kill_process(proc):
+    """Terminate process and its group"""
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGINT)
+        time.sleep(1)
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except Exception as e:
+        log("Warning: could not kill process: %s" % e)
 
-# ----------------------------------------------------------------- Main logic
+# --- MAIN LOGIC ---
+def move_to_initial():
+    """Move robot arm to initial position"""
+    log("Moving to initial position...")
+    return run_cmd_blocking("rosrun rs_extractor2 mov_ee_init_pos.py")
+
+def run_test(test_name, waypoints, run_idx, log_data):
+    """Run a single test recording"""
+    bag_name = "%s_r%03d.bag" % (test_name, run_idx)
+    bag_path = os.path.join(OUTPUT_DIR, bag_name)
+
+    # 1. Move to initial
+    if not move_to_initial():
+        log("ERROR: mov_ee_init_pos.py failed")
+        log_data[test_name]["runs"][run_idx] = "failed"
+        return
+
+    # 2. Start rosbag recording
+    rosbag_cmd = "rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O %s" % bag_path
+    record_proc = run_in_new_terminal(rosbag_cmd)
+    time.sleep(3)
+
+    # 3. Run waypoint movement
+    wp_str = json.dumps(waypoints)
+    move_cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
+    success = run_cmd_blocking(move_cmd)
+
+    # 4. Stop recording
+    kill_process(record_proc)
+
+    # 5. Verify output
+    bag_active = bag_path + ".active"
+    if os.path.exists(bag_active):
+        os.rename(bag_active, bag_path)
+
+    if success and os.path.exists(bag_path):
+        log("Test %s run %03d completed successfully" % (test_name, run_idx))
+        log_data[test_name]["runs"][run_idx] = "success"
+    else:
+        log("ERROR: %s run %03d failed" % (test_name, run_idx))
+        log_data[test_name]["runs"][run_idx] = "failed"
+
+    save_json(log_data, LOG_FILE)
+
+def initialize_log(trajectories):
+    """Initialize log structure"""
+    log_data = {}
+    for name in trajectories.keys():
+        log_data[name] = {"runs": {}, "last_run": None}
+    return log_data
+
+def prompt_resume_options():
+    """Prompt user for resume choice"""
+    print("\n=== Test Resume Options ===")
+    print("1) Restart all tests")
+    print("2) Resume incomplete tests")
+    print("3) Retry failed tests")
+    print("4) Retry both incomplete and failed tests")
+    choice = raw_input("Select an option (1-4): ").strip()
+    return choice
+
 def main():
-    if not os.path.exists(TRAJECTORY_FILE):
-        log("❌ Trajectory file not found: %s" % TRAJECTORY_FILE)
+    log("Starting test run suite")
+
+    if not os.path.exists(OUTPUT_DIR):
+        os.makedirs(OUTPUT_DIR)
+
+    trajectories = load_json(TRAJECTORIES_FILE)
+    if not trajectories:
+        log("ERROR: No trajectories found at %s" % TRAJECTORIES_FILE)
         sys.exit(1)
 
-    with open(TRAJECTORY_FILE, "r") as f:
-        trajectories = json.load(f)
+    log_data = load_json(LOG_FILE)
+    if not log_data:
+        log_data = initialize_log(trajectories)
+        save_json(log_data, LOG_FILE)
 
-    if not os.path.exists(BAGS_DIR):
-        os.makedirs(BAGS_DIR)
+    # Show log summary
+    log("\nPrevious test statuses:")
+    for tname, tdata in log_data.items():
+        runs = tdata.get("runs", {})
+        total = len(runs)
+        successes = len([r for r in runs.values() if r == "success"])
+        fails = len([r for r in runs.values() if r == "failed"])
+        incompletes = len([r for r in runs.values() if r not in ["success", "failed"]])
+        log("  %s — total: %d, success: %d, failed: %d, incomplete: %d" %
+            (tname, total, successes, fails, incompletes))
+
+    choice = prompt_resume_options()
 
     for test_name, waypoints in trajectories.items():
-        log("=== Starting test: %s ===" % test_name)
+        if test_name not in log_data:
+            log_data[test_name] = {"runs": {}, "last_run": None}
 
-        for repeat_idx in range(1, NUM_REPEATS + 1):
-            repeat_tag = "r%03d" % repeat_idx
-            bag_name = "%s_%s.bag" % (test_name, repeat_tag)
-            bag_path = os.path.join(BAGS_DIR, bag_name)
+        runs = log_data[test_name]["runs"]
+        run_indices = sorted(runs.keys())
 
-            # 1️⃣ Move to initial position
-            run_cmd_blocking("rosrun rs_extractor2 mov_ee_init_pos.py")
-            time.sleep(SLEEP_AFTER_INIT)
+        # Determine what to execute
+        execute_runs = []
+        if choice == "1":  # restart all
+            execute_runs = range(1, 4)
+        elif choice == "2":  # incomplete
+            execute_runs = [r for r in range(1, 4) if str(r) not in runs or runs[str(r)] not in ["success", "failed"]]
+        elif choice == "3":  # failed
+            execute_runs = [int(r) for r, s in runs.items() if s == "failed"]
+        elif choice == "4":  # both
+            execute_runs = [r for r in range(1, 4) if str(r) not in runs or runs[str(r)] != "success"]
+        else:
+            log("Invalid selection. Exiting.")
+            sys.exit(0)
 
-            # 2️⃣ Start rosbag recording
-            rosbag_cmd = (
-                "rosbag record /robot/joint_states "
-                "/camera/color/camera_info /camera/depth/color/points "
-                "/robot/limb/left/endpoint_state /tf /camera/color/image_raw "
-                "-O %s" % bag_path
-            )
-            record_proc = run_in_new_terminal(rosbag_cmd)
-            time.sleep(3)
-
-            # 3️⃣ Execute waypoint motion
-            cmd_wp = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % json.dumps(waypoints)
-            run_cmd_blocking(cmd_wp)
-            time.sleep(SLEEP_AFTER_MOVE)
-
-            # 4️⃣ Stop recording
-            kill_rosbag()
+        for run_idx in execute_runs:
+            log("Starting %s run %03d ..." % (test_name, run_idx))
+            run_test(test_name, waypoints, run_idx, log_data)
             time.sleep(2)
 
-        log("✅ Completed all repeats for %s\n" % test_name)
+    log("All tests complete. Log saved to %s" % LOG_FILE)
 
-    log("🎯 All tests completed successfully.")
-
-# -----------------------------------------------------------------
 if __name__ == "__main__":
     main()
+# =============================================================================
