@@ -193,11 +193,16 @@ def main():
 
       # Stop rosbag recording
       # Find the rosbag record node and kill it
-      list_cmd = subprocess.Popen("rosnode list", shell=True, stdout=subprocess.PIPE)
-      list_output = list_cmd.stdout.read().decode()
+      list_cmd = subprocess.Popen("bash -i -c '%s && rosnode list'" % ROS_SETUP, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+      try:
+        stdout_data, _ = list_cmd.communicate(timeout=5)
+      except subprocess.TimeoutExpired:
+        list_cmd.kill()
+        stdout_data, _ = list_cmd.communicate()
+      list_output = stdout_data.decode() if stdout_data else ""
       for line in list_output.split('\n'):
         if line.startswith('/record_'):
-          os.system(f"rosnode kill {line}")
+          os.system("rosnode kill %s" % line)
           break
       rosbag_process.wait() # Wait for the process to terminate
       # os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
