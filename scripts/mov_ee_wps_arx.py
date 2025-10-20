@@ -387,7 +387,11 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
 def main():
+  if len(sys.argv) < 2:
+    print("Usage: mov_ee_wps.py '<waypoints_json_or_file>'")
+    sys.exit(1)
 
+  waypoints_input = sys.argv[1]
 
   rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
   rospy.init_node(node_name, anonymous=True)
@@ -398,7 +402,7 @@ def main():
   # manipulator.load_init_pose_fromFile()
   # pdb.set_trace()
   # manipulator.load_init_pose_fromVar()
-  manipulator.load_waypoints_var(test_waypoints, loop_lim)
+  manipulator.load_waypoints_var(waypoints_input, loop_lim)
 
 
 
