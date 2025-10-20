@@ -179,7 +179,10 @@ def main():
       #   stderr=subprocess.PIPE)
       rosbag_cmd = "rosbag record %s -O %s" % (RECORD_TOPICS, bag_path)
       full_cmd = 'gnome-terminal --disable-factory -- bash -c "%s; exec bash"' % rosbag_cmd
-      record_proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
+      rosbag_process = subprocess.Popen(['rosbag', 'record', RECORD_TOPICS, '-O', bag_path])
+
+
+      # record_proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
       time.sleep(3)
 
       log("Starting test %s run %s" % (test_name, run_id))
@@ -187,17 +190,29 @@ def main():
       move_cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
       success = run_cmd_blocking(move_cmd)
 
-      os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
-      # stop_rosbag()
-      try:
-        os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
-      except Exception:
-        pass
+
+      # Stop rosbag recording
+      # Find the rosbag record node and kill it
+      list_cmd = subprocess.Popen("rosnode list", shell=True, stdout=subprocess.PIPE)
+      list_output = list_cmd.stdout.read().decode()
+      for line in list_output.split('\n'):
+        if line.startswith('/record_'):
+          os.system(f"rosnode kill {line}")
+          break
+      rosbag_process.wait() # Wait for the process to terminate
+      # os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
+      # # stop_rosbag()
+      # try:
+      #   os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
+      # except Exception:
+      #   pass
 
       bag_active = bag_path + ".active"
       if os.path.exists(bag_active):
         os.rename(bag_active, bag_path)
       time.sleep(2)
+
+
 
       if success and os.path.exists(bag_path):
         write_log(test_name, run_id, "SUCCESS")
