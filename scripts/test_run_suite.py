@@ -79,17 +79,20 @@ def stop_process(proc):
         log("WARNING: Could not terminate process properly: %s" % str(e))
     return
 
+
+
 def run_mov_ee_wps(waypoints):
-    """Run mov_ee_wps.py with waypoint list passed as string."""
-    cmd = [
-        'rosrun',
-        'rs_extractor2',
-        'mov_ee_wps.py',
-        str(waypoints)
-    ]
-    print("[ln:0088]> passing command %s" % str(cmd))
-    ret = run_cmd_blocking(cmd)
-    return ret
+  """Run mov_ee_wps.py in a new xterm with JSON-safe quoting."""
+  wp_str = json.dumps(waypoints)              # valid JSON string
+  wp_escaped = wp_str.replace('"', '\\"')     # escape quotes for bash -c
+  cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
+
+  print("[ln:0090]>mov_ee_wps.py command: %s" % cmd)
+  full_cmd = "xterm -hold -e bash -i -c \"rosrun rs_extractor2 mov_ee_wps.py '%s'\"" % wp_escaped
+  log("[ln:0093]>Running in new xterm: %s" % full_cmd)
+  proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
+  proc.wait()
+  return True
 
 def choose_mode(log_data):
   log("\nPrevious test run summary:\n")
@@ -139,100 +142,78 @@ def run_cmd_blocking(cmd):
   ret = subprocess.call(full_cmd, shell=True)
   return ret == 0
 
-def stop_rosbag():
-  """Stop any running rosbag record node gracefully."""
-  log("Stopping rosbag recording ...")
-  stop_cmd = "bash -i -c '%s && rosnode list | grep record | xargs -r rosnode kill'" % ROS_SETUP
-  subprocess.call(stop_cmd, shell=True)
-  time.sleep(3)
+# `def stop_rosbag():
+#   """Stop any running rosbag record node gracefully."""
+#   log("Stopping rosbag recording ...")
+#   stop_cmd = "bash -i -c '%s && rosnode list | grep record | xargs -r rosnode kill'" % ROS_SETUP
+#   subprocess.call(stop_cmd, shell=True)
+#   time.sleep(3)`
 
 
 
-# def start_rosbag_recording(output_filename, topics):
-#   """Starts rosbag recording in a separate process."""
-#   print("Starting rosbag recording to %s for topics: %s" % (output_filename, topics))
-#   command = "rosbag record -O %s %s" % (output_filename, topics)
-#   print("[ln:154]> command: %s" % command)
-#   bag_process = subprocess.Popen(command, shell=True)
-#   return bag_process
 
-# def start_rosbag_recording(output_filename, topics):
-#   log("Starting rosbag recording...")
-#   command = "bash -c 'source /opt/ros/melodic/setup.bash && rosbag record %s -O %s'" % (topics, output_filename)
-#   print("[DEBUG] Running command:", command)
-#   bag_process = subprocess.Popen(command, shell=True, preexec_fn=os.setsid)
-#   time.sleep(3)
-#   return bag_process
-
-
-# def start_rosbag_recording(output_filename, topics):
-#   """Start rosbag recording detached from terminal."""
+# def start_rosbag_recording(output_filename, topics): # semi-working
+#   """Start rosbag recording in a new terminal (Melodic-safe)."""
 #   log("Starting rosbag recording...")
 #   command = (
-#     "bash -c 'source /opt/ros/melodic/setup.bash && "
-#     "nohup rosbag record %s -O %s >/tmp/rosbag_%s.log 2>&1 & echo $!'" %
-#     (topics, output_filename, os.path.basename(output_filename)))
-#   print("[DEBUG] Running command:", command)
-#   try:
-#     pid_str = subprocess.check_output(command, shell=True).strip()
-#     pid = int(pid_str)
-#     if not pid:
-#       log("ERROR: No PID returned for rosbag recording")
-#     log("rosbag started with PID %d" % pid)
-#     time.sleep(3)
-#     return pid
-#   except Exception as e:
-#     log("Failed to start rosbag: %s" % e)
-#     return None
+#     "source /opt/ros/melodic/setup.bash && "
+#     "rosbag record %s -O %s" % (topics, output_filename)
+#   )
+#   full_cmd = (
+#     "xterm -hold -e 'bash -i -c \"%s\"'" % command
+#   )
+#   print("[DEBUG] Launching:", full_cmd)
+#   proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
+#   time.sleep(3)
+#   return proc
+
 
 def start_rosbag_recording(output_filename, topics):
-  """Start rosbag recording in a new terminal (Melodic-safe)."""
-  log("Starting rosbag recording...")
+  """Start rosbag in xterm, capture PID for auto stop, allow manual stop."""
+  log("Starting rosbag recording (hybrid mode)...")
+  tmp_pid_file = "/tmp/rosbag_record.pid"
+  pid_cmd = "echo $$ > %s" % tmp_pid_file
   command = (
     "source /opt/ros/melodic/setup.bash && "
-    "rosbag record %s -O %s" % (topics, output_filename)
+    "%s && rosbag record %s -O %s" % (pid_cmd, topics, output_filename)
   )
-  full_cmd = (
-    "xterm -hold -e 'bash -i -c \"%s\"'" % command
-  )
-  print("[DEBUG] Launching:", full_cmd)
-  proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
-  time.sleep(3)
-  return proc
+  full_cmd = "xterm -hold -e 'bash -i -c \"%s\"'" % command
+  subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
+  # Wait for PID file to appear
+  timeout = 10
+  waited = 0
+  pid = None
+  while waited < timeout:
+    if os.path.exists(tmp_pid_file):
+      with open(tmp_pid_file, "r") as f:
+        pid_str = f.read().strip()
+        if pid_str.isdigit():
+          pid = int(pid_str)
+          log("Rosbag PID captured: %d" % pid)
+          break
+    time.sleep(1)
+    waited += 1
+  if pid is None:
+    log("Warning: PID not found — rosbag may need to be stopped manually.")
+  else:
+    log("Rosbag is now recording. You can Ctrl+C in xterm to stop manually.")
+  return pid
 
 
-# def stop_rosbag_recording(bag_process):
-#   """Stops the rosbag recording process."""
-#   if bag_process:
-#     print("Stopping rosbag recording...")
-#     # Send SIGINT (Ctrl+C) to the rosbag process
-#     bag_process.send_signal(signal.SIGINT)
-#     try:
-#       bag_process.wait(timeout=5)  # Wait for the process to terminate gracefully
-#       print("Rosbag recording stopped successfully.")
-#     except subprocess.TimeoutExpired:
-#       print("Rosbag process did not terminate gracefully, forcing termination.")
-#       bag_process.kill()
-#   else:
-#     print("No rosbag recording process found to stop.")
 
-# def stop_rosbag(pid):
-#   """Gracefully stop rosbag process by PID"""
-#   try:
-#     log("Stopping rosbag (PID %d) ..." % pid)
-#     os.kill(pid, signal.SIGINT)
-#     time.sleep(5)
-#   except Exception as e:
-#     log("Warning: could not stop rosbag: %s" % e)
-
-def stop_rosbag(proc):
-  """Gracefully stop rosbag recording."""
+def stop_rosbag(pid):
+  """Gracefully stop rosbag whether manually or automatically."""
+  if pid is None:
+    log("No PID found — assuming rosbag was stopped manually.")
+    return
   try:
-    log("Stopping rosbag recording …")
-    os.killpg(os.getpgid(proc.pid), signal.SIGINT)
-    time.sleep(5)
+    os.kill(pid, signal.SIGINT)
+    time.sleep(3)
+    log("Sent SIGINT to rosbag PID %d" % pid)
+  except OSError:
+    log("PID %d no longer active (probably stopped manually)." % pid)
   except Exception as e:
-    log("Warning: could not stop rosbag: %s" % e)
+    log("Error stopping rosbag: %s" % e)
 
 def main():
   log("=== Baxter Test Run Suite ===")
@@ -261,54 +242,18 @@ def main():
       # --- start rosbag recording ---
       log("Starting rosbag recording ...")
 
-      # method 1
-      # record_proc = subprocess.Popen(
-      #   ["bash", "-c", "nohup %s >/dev/null 2>&1 & echo $!" % rosbag_cmd],
-      #   stdout=subprocess.PIPE,
-      #   stderr=subprocess.PIPE)
-
-      # method 2
-      # rosbag_cmd = "rosbag record %s -O %s" % (RECORD_TOPICS, bag_path)
-      # full_cmd = 'gnome-terminal --disable-factory -- bash -c "%s; exec bash"' % rosbag_cmd
-      # rosbag_process = subprocess.Popen(['rosbag', 'record', RECORD_TOPICS, '-O', bag_path])
-
-      # method 3
       print("[ln:212]> bag_path: %s" % bag_path)
       print("[ln:213]> RECORD_TOPICS: %s" % RECORD_TOPICS)
-      # pdb.set_trace()
-      # bag_process = start_rosbag_recording(output_filename=bag_path, topics=RECORD_TOPICS)
       rosbag_pid = start_rosbag_recording(output_filename=bag_path, topics=RECORD_TOPICS)
-      # record_proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
       time.sleep(3)
 
       log("Starting test %s run %s" % (test_name, run_id))
-      wp_str = json.dumps(waypoints)
-      move_cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
-      success = run_cmd_blocking(move_cmd)
+      # wp_str = json.dumps(waypoints)
+      # move_cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
+      # success = run_cmd_blocking(move_cmd)
+      success = run_mov_ee_wps(waypoints)
 
-
-      # Stop rosbag recording
-      # # Find the rosbag record node and kill it
-      # list_cmd = subprocess.Popen("bash -i -c '%s && rosnode list'" % ROS_SETUP, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-      # try:
-      #   stdout_data, _ = list_cmd.communicate(timeout=5)
-      # except subprocess.TimeoutExpired:
-      #   list_cmd.kill()
-      #   stdout_data, _ = list_cmd.communicate()
-      # list_output = stdout_data.decode() if stdout_data else ""
-      # for line in list_output.split('\n'):
-      #   if line.startswith('/record_'):
-      #     os.system("rosnode kill %s" % line)
-      #     break
-      # rosbag_process.wait() # Wait for the process to terminate
-      # os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
-      # # stop_rosbag()
-      # try:
-      #   os.killpg(os.getpgid(record_proc.pid), signal.SIGINT)
-      # except Exception:
-      #   pass
-
-      # stop_rosbag_recording(bag_process)
+      # ----  stop rosbag recording ---
       stop_rosbag(rosbag_pid)
 
 
@@ -319,12 +264,12 @@ def main():
 
 
 
-      # if success and os.path.exists(bag_path):
-      #   write_log(test_name, run_id, "SUCCESS")
-      #   log("Test %s %s completed successfully." % (test_name, run_id))
-      # else:
-      #   write_log(test_name, run_id, "FAILED")
-      #   log("ERROR: Test %s %s failed." % (test_name, run_id))
+      if success and os.path.exists(bag_path):
+        write_log(test_name, run_id, "SUCCESS")
+        log("Test %s %s completed successfully." % (test_name, run_id))
+      else:
+        write_log(test_name, run_id, "FAILED")
+        log("ERROR: Test %s %s failed." % (test_name, run_id))
 
       time.sleep(3)
 
