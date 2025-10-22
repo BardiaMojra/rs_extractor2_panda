@@ -15,6 +15,7 @@ import baxter_interface
 import numpy as np
 import struct
 import ast
+from datetime import datetime
 from trac_ik_python.trac_ik import IK
 from tf.transformations import quaternion_matrix
 import tf
@@ -35,9 +36,11 @@ from baxter_core_msgs.srv import (
 )
 
 # ---------------------------------------------------------------- Config
+timestamp = datetime.now().strftime("[%Y_%m_%d]")
+OUTPUT_DIR = "/home/smerx/bags/" + "session_" + timestamp
 limb = "left"
 mov_speed = 0.3
-accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE
+accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # type: ignore
 node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
 post_wp_gen_sleep_secs = 1
@@ -158,7 +161,7 @@ class WaypointManager(object):
       pose.position.x = x
       pose.position.y = y
       pose.position.z = z
-      q = tf.transformations.quaternion_from_euler(roll, pitch, yaw)
+      q = quaternion_from_euler(roll, pitch, yaw)
       pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = q
 
       # --- Safe seed vector ---
@@ -259,6 +262,18 @@ class WaypointManager(object):
       self._rs.disable()
     return True
 
+
+
+def write_test_log(test_name, results):
+  log_path = OUTPUT_DIR + "/test_%s.log" % test_name
+  with open(log_path, "w") as f:
+    for i, res in enumerate(results):
+      f.write("Waypoint %d: %s\n" % (i, "SUCCESS" if res else "FAILED"))
+    overall = "SUCCESS" if all(results) else "FAILED"
+    f.write("RESULT: %s\n" % overall)
+  print("[INFO] Test log written to %s" % log_path)
+  return overall
+
 # ---------------------------------------------------- Helper Functions
 def extract_waypoints(test_name, traj_dict):
   """Extract and return waypoints as numpy array"""
@@ -313,6 +328,48 @@ def interpolate_waypoints(points, step=0.01):
   interp_points.append(points[-1])  # ensure last point included
   return np.array(interp_points)
 
+def ensure_dir(path):
+  if not os.path.exists(path):
+    try:
+      os.makedirs(path)
+    except OSError:
+      pass
+
+def write_detailed_test_log(test_name, waypoints, joint_traj, ik_mask, exec_success):
+  """
+  Writes a detailed per-test log:
+    - Each waypoint: SUCCESS/FAILED, XYZ, IK validity
+    - If available, logs corresponding joint trajectory values
+    - Final RESULT line (PASS/FAIL)
+  """
+  ensure_dir(OUTPUT_DIR)
+  log_path = os.path.join(OUTPUT_DIR, "test_%s.log" % test_name)
+  all_ok = bool(ik_mask) and all(ik_mask) and bool(exec_success)
+
+  with open(log_path, "w") as f:
+    f.write("=== Test Log for %s ===\n" % test_name)
+    f.write("Total waypoints: %d\n" % len(waypoints))
+    f.write("Joint trajectory points: %d\n\n" %
+            (0 if joint_traj is None else len(joint_traj)))
+
+    for i, pt in enumerate(waypoints):
+      status = "SUCCESS" if ik_mask[i] else "FAILED"
+      f.write("Waypoint %03d: %-7s  (x=%.3f, y=%.3f, z=%.3f)\n" %
+              (i, status, pt[0], pt[1], pt[2]))
+
+    f.write("\n--- Joint Trajectory Data ---\n")
+    if joint_traj:
+      for j, joints in enumerate(joint_traj):
+        jdata = ", ".join(["%.4f" % val for val in joints])
+        f.write("  Point %03d: %s\n" % (j, jdata))
+    else:
+      f.write("  [No valid joint trajectory]\n")
+
+    f.write("\nRESULT: %s\n" % ("PASS" if all_ok else "FAIL"))
+
+  rospy.loginfo("[INFO] Detailed log written: %s" % log_path)
+  return log_path
+
 # ----------------------------------------------------------- Main
 def main():
   # Parse test name (e.g. "test_001")
@@ -328,7 +385,7 @@ def main():
   rospy.loginfo("[INFO] Loaded %d base waypoints for %s" %
                 (len(waypoints), test_name))
 
-  # Initialize ROS node
+  # Initialize ROS node and manipulator
   rospy.loginfo("[%s]: Initializing node: %s ..." % (script_name, node_name))
   rospy.init_node(node_name, anonymous=True)
   manip = WaypointManager()
@@ -340,20 +397,33 @@ def main():
 
   rospy.sleep(post_wp_gen_sleep_secs)
 
-  # Compute and execute joint trajectory
+  # Compute joint trajectory
   joint_traj = manip.compute_joint_trajectory(wps_extended)
-  rospy.loginfo("[INFO] Generated joint trajectory with %d valid points." %
-                len(joint_traj))
+  jt_len = 0 if joint_traj is None else len(joint_traj)
+  rospy.loginfo("[INFO] Generated joint trajectory with %d valid points." % jt_len)
 
-  if joint_traj is not None and len(joint_traj) > 0:
-    success = manip.exec_joint_trajectory(joint_traj)
+  # Try to get per-waypoint IK validity
+  if hasattr(manip, "last_valid_mask") and isinstance(manip.last_valid_mask, (list, np.ndarray)):
+    ik_mask = list(bool(x) for x in manip.last_valid_mask)
+    if len(ik_mask) != len(wps_extended):
+      rospy.logwarn("[WARN] IK mask length (%d) != waypoints length (%d); rebuilding fallback mask."
+                    % (len(ik_mask), len(wps_extended)))
+      ik_mask = [True if i < jt_len else False for i in range(len(wps_extended))]
+  else:
+    ik_mask = [True if i < jt_len else False for i in range(len(wps_extended))]
+
+  # Execute joint trajectory if any
+  if jt_len > 0:
+    exec_success = manip.exec_joint_trajectory(joint_traj)
   else:
     rospy.logerr("[ERROR] exec_joint_trajectory(): Empty trajectory.")
-    success = False
+    exec_success = False
 
-  if not success:
-    rospy.logwarn("[%s]: Some waypoints failed IK or motion execution." %
-                  script_name)
+  if not exec_success:
+    rospy.logwarn("[%s]: Some waypoints failed IK or motion execution." % script_name)
+
+  # Write detailed log including all trajectories and pass/fail status
+  write_detailed_test_log(test_name, wps_extended, joint_traj, ik_mask, exec_success)
 
   manip.clean_shutdown()
   rospy.on_shutdown(manip.clean_shutdown)
