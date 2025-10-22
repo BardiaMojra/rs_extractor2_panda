@@ -73,8 +73,8 @@ class WaypointManager(object):
 
     # Limb + enable
     self._arm = limb
-    self._limb = baxter_interface.Limb(self._arm)
-    self._rs = baxter_interface.RobotEnable()
+    self._limb = baxter_interface.Limb(self._arm) # type: ignore
+    self._rs = baxter_interface.RobotEnable() # type: ignore
     if not self._rs.state().enabled:
       rospy.loginfo("Enabling Baxter...")
       self._rs.enable()
@@ -92,6 +92,7 @@ class WaypointManager(object):
     self.ikreq = SolvePositionIKRequest()
 
     self.joint_names = self._limb.joint_names()
+    self.last_valid_mask = []
 
   # --------------------- Helpers ------------------------
 
@@ -128,18 +129,22 @@ class WaypointManager(object):
     """
     Compute joint trajectory from Cartesian waypoints.
     Uses TRAC-IK primarily, with Baxter's built-in IK as fallback.
+    Tracks per-waypoint IK validity in self.last_valid_mask.
     """
     if not hasattr(self, "ik_solver"):
       rospy.logwarn("TRAC-IK solver not initialized — using Baxter IK only.")
       self.ik_solver = None
 
+    # Ensure this always exists
+    self.last_valid_mask = []
+
     # --- Ensure joint state readiness ---
     rospy.loginfo("Waiting for valid joint states ...")
-    timeout = rospy.Time.now() + rospy.Duration(5.0)
+    timeout = rospy.Time.now() + rospy.Duration(5)
     while rospy.Time.now() < timeout:
       joints = [self._limb.joint_angle(j) for j in self.joint_names]
       if all(a is not None for a in joints):
-        break
+          break
       rospy.sleep(0.1)
 
     # --- Build trajectory list ---
@@ -150,6 +155,7 @@ class WaypointManager(object):
     for i, wp in enumerate(waypoints):
       x, y, z = wp[:3]
       roll, pitch, yaw = -2.08, 1.29, 0.04  # Baxter fixed orientation
+
       if not (self._x_min <= x <= self._x_max and
               self._y_min <= y <= self._y_max and
               self._z_min <= z <= self._z_max):
@@ -174,10 +180,10 @@ class WaypointManager(object):
           seed = [0.0] * len(self.joint_names)
       self.last_valid_seed = seed
 
-      # --- TRAC-IK computation ---
+      # --- Try TRAC-IK first ---
       solution = None
-      if self.ik_solver:
-        try:
+      try:
+        if self.ik_solver:
           sol = self.ik_solver.get_ik(
             seed,
             pose.position.x, pose.position.y, pose.position.z,
@@ -190,8 +196,8 @@ class WaypointManager(object):
             solution = sol
           else:
             rospy.logwarn("TRAC-IK failed at waypoint %d" % i)
-        except Exception as e:
-          rospy.logwarn("TRAC-IK exception at waypoint %d: %s" % (i, e))
+      except Exception as e:
+        rospy.logwarn("TRAC-IK exception at waypoint %d: %s" % (i, e))
 
       # --- Fallback: Baxter IK service ---
       if solution is None:
@@ -212,17 +218,25 @@ class WaypointManager(object):
         except Exception as e:
           rospy.logwarn("Baxter IK service failed: %s" % str(e))
 
-      # --- Save valid result ---
+      # --- Record outcome ---
       if solution is not None:
         joint_traj.append(solution)
+        self.last_valid_mask.append(True)
       else:
         rospy.logwarn("Both IK solvers failed at waypoint %d" % i)
+        self.last_valid_mask.append(False)
 
-    if len(joint_traj) == 0:
-      rospy.logerr("TRAC-IK produced no valid points.")
+    # --- Summary ---
+    valid_count = sum(self.last_valid_mask)
+    rospy.loginfo("IK Summary: %d/%d waypoints valid." % (valid_count, len(waypoints)))
+
+    if valid_count == 0:
+      rospy.logerr("No valid IK solutions found.")
     else:
-      rospy.loginfo("Generated joint trajectory with %d valid points." % len(joint_traj))
+      rospy.loginfo("Generated joint trajectory with %d valid points." % valid_count)
+
     return joint_traj
+
 
 
   def exec_joint_trajectory(self, joint_traj):
@@ -234,6 +248,7 @@ class WaypointManager(object):
     joint_names = self._limb.joint_names()
     total = len(joint_traj)
     success_count = 0
+    exec_success_mask = [False] * total
 
     rospy.loginfo("Starting joint trajectory execution (%d points)" % total)
     for i, q in enumerate(joint_traj):
@@ -246,13 +261,29 @@ class WaypointManager(object):
           threshold=self._accuracy
         )
         success_count += 1
+        exec_success_mask[i] = True
       except Exception as e:
         rospy.logwarn("Move failed at point %d: %s" % (i, str(e)))
       rospy.sleep(0.25)
 
-    rospy.loginfo("Completed %d/%d trajectory points." %
-                  (success_count, total))
-    return success_count == total
+    rospy.loginfo("Completed %d/%d trajectory points." % (success_count, total))
+
+    # Combine with IK validity if available
+    if hasattr(self, "last_valid_mask") and len(self.last_valid_mask) == total:
+      self.last_valid_mask = [
+        ik_valid and exec_ok
+        for ik_valid, exec_ok in zip(self.last_valid_mask, exec_success_mask)
+      ]
+    else:
+      self.last_valid_mask = exec_success_mask
+
+    all_success = success_count == total
+    if all_success:
+      rospy.loginfo("All trajectory points executed successfully.")
+    else:
+      rospy.logwarn("Some trajectory points failed to execute.")
+
+    return all_success
   # -------------------- Housekeeping ---------------------
 
   def clean_shutdown(self):
