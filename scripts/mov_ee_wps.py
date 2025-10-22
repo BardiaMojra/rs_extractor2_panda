@@ -1,372 +1,363 @@
 #!/usr/bin/env python
-
+# -*- coding: utf-8 -*-
 
 """
-  Baxter move end effector to 6d pose and computer inverse kinematics
-  automatically.
+  Baxter move end effector to 6D pose based on test name and waypoint dictionary.
+  Loads trajectories.json, extracts the test waypoint, and moves automatically.
+  Compatible with ROS Melodic (Python 2.7)
 """
 
-# dep
-import argparse
-from pyexpat.errors import XML_ERROR_INCOMPLETE_PE
 import sys
 import json
-import pandas as pd
 import rospy
 import os
 import baxter_interface
 import numpy as np
 import struct
 import ast
-import pdb
-
-
+from trac_ik_python.trac_ik import IK
+from tf.transformations import quaternion_matrix
+import tf
+from tf.transformations import quaternion_from_euler
+from std_msgs.msg import Header
+from geometry_msgs.msg import PoseStamped, Pose, Point, Quaternion
+from baxter_core_msgs.srv import SolvePositionIK, SolvePositionIKRequest
 from geometry_msgs.msg import (
-    PoseStamped,
-    Pose,
-    Point,
-    Quaternion,
+  PoseStamped,
+  Pose,
+  Point,
+  Quaternion,
 )
 from std_msgs.msg import Header
-
 from baxter_core_msgs.srv import (
-    SolvePositionIK,
-    SolvePositionIKRequest,
+  SolvePositionIK,
+  SolvePositionIKRequest,
 )
 
-
-# --------------------------------------------------------------------- config
-limb = "left" # right or left
-mov_speed = 0.3 # 0.0 to 1.0
-accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
+# ---------------------------------------------------------------- Config
+limb = "left"
+mov_speed = 0.3
+accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE
 node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
-post_wp_gen_sleep_secs = 1 # seconds
-waypoints_num = 100 # number of 6D waypoints
-waypoints_npfile = "/home/smerx/ros_ws/src/rs_extractor2/scripts/lee_rob.txt"
-init_pose_xyz = [0.467657276182, 1.03632715358, 0.562434023692] # center center
-
-# ---- IK/motion tunables ----
-ik_timeout = 5.0        # seconds to wait for IK service each query
-ik_retry_dz = 0.01      # meters to nudge Z up/down on retry (0 disables)
-ik_max_retries = 2      # first: +dz, second: -dz
-
-
-# ------------------------------------------------- test waypoints
-# test 08 - left center top - left center down
-# bags/test_008_lct-lcd_r001.bag
+post_wp_gen_sleep_secs = 1
 loop_lim = 5
-# test_waypoints = np.array([
-# [0.223168858916, 1.03632715358, 0.55], # - left center top
-# [0.223168858916, 1.03632715358, 0.30], # - left center bottom
-# ])
+TRAJ_FILE = "/home/smerx/ros_ws/src/rs_extractor2/scripts/trajectories.json"
+INTERPOLATION_STEP = 0.05  # meters
+# Fixed gripper orientation
+rot_x = -0.583
+rot_y = 0.407
+rot_z = 0.269
+rot_w = 0.649
 
+x_min = 0.35
+x_max = 0.75
+y_min = 0.25
+y_max = 0.95
+z_min = 0.10
+z_max = 0.70
 
-# lattice_pts = 10
-# wps_a = test_waypoints[0,:]
-# wps_b = test_waypoints[1,:]
-
-# ------------------------------------------------ gripper orientation - fixed
-
-rot_x =-0.583 #028843698
-rot_y = 0.407 #520456862
-rot_z = 0.269 #104916197
-rot_w = 0.649 #297303809
-
-
-# -------------------------------------------------------- waypoint boundaries
-x_min = 0
-x_max = 1
-y_min = 0
-y_max = 1
-z_min = 0
-z_max = 1
-
-
-# ----------------------------------------------------- waypoint manager class
-class waypoint_manipulation_manager(object): # waypoint manager
+# ------------------------------------------------------- Manipulation Class
+class WaypointManager(object):
   def __init__(self):
-    # ------------------------------------------- General
+    # Config
     self._speed = mov_speed
     self._accuracy = accuracy
     self.waypoints = list()
-    self._x_min = x_min # boundaries (m meters)
-    self._x_max = x_max
-    self._y_min = y_min
-    self._y_max = y_max
-    self._z_min = z_min
-    self._z_max = z_max
+    self._x_min, self._x_max = x_min, x_max
+    self._y_min, self._y_max = y_min, y_max
+    self._z_min, self._z_max = z_min, z_max
 
-    # ------------- Create baxter_interface limb instance
+    # Limb + enable
     self._arm = limb
     self._limb = baxter_interface.Limb(self._arm)
-
-    # --------------------------  Verify robot is enabled
-    print("Getting robot state... ")
     self._rs = baxter_interface.RobotEnable()
-    self._init_state = self._rs.state().enabled
-    print("Enabling robot... ")
-    self._rs.enable()
+    if not self._rs.state().enabled:
+      rospy.loginfo("Enabling Baxter...")
+      self._rs.enable()
+    rospy.loginfo("[INFO] Robot Enabled")
 
-    # -----------------------------  Create Navigator I/O
-    self._navigator_io = baxter_interface.Navigator(self._arm)
+    # IK solver setup
+    self.base_link = "base"
+    self.tip_link  = "left_gripper"  # adjust if using different tool
+    from trac_ik_python.trac_ik import IK
+    self.ik_solver = IK(self.base_link, self.tip_link)
 
-    # --------------------  create IK service client node
-    # rospy.init_node("rsdk_ik_service_client")
-    self.ik_nodespace = "ExternalTools/" + limb \
-                        + "/PositionKinematicsNode/IKService"
+    # Baxter IK service fallback
+    self.ik_nodespace = "ExternalTools/" + limb + "/PositionKinematicsNode/IKService"
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-  def load_init_pose_fromVar(self):
-    xyz = np.array(init_pose_xyz)
-    xyz = xyz.reshape(1,-1)
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    self.waypoints = xyzxyzw.transpose()
-    return self.waypoints
+    self.joint_names = self._limb.joint_names()
 
-  # def parse_waypoints(self, waypoints_input):
-  #   # Try parsing JSON string
-  #   try:
-  #     wps = json.loads(waypoints_input)
-  #     return np.array(wps)
-  #   except:
-  #     # Otherwise, assume it's a file path
-  #     try:
-  #       wps = np.loadtxt(waypoints_input, delimiter=",")
-  #       return np.array(wps)
-  #     except Exception as e:
-  #       print("ERROR: Cannot parse waypoints input: %s" % e)
-  #       sys.exit(1)
+  # --------------------- Helpers ------------------------
 
+  def _waypoint_reachable_hint(self, pos):
+    x_ok = 0.15 <= pos[0] <= 0.85
+    y_ok = 0.20 <= pos[1] <= 1.15
+    z_ok = 0.10 <= pos[2] <= 0.90
+    return x_ok and y_ok and z_ok
 
-
-  def load_waypoints_var(self, test_waypoints, loop_lim):
-    xyz = np.array(test_waypoints)
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    # pdb.set_trace()
-    wps = xyzxyzw.copy()
-    for i in range(loop_lim-1):
-      wps = np.vstack((wps, xyzxyzw))
-    self.waypoints = wps
-    print("mov_ee_wps[ln:0175]: loaded waypoints: %s:" % self.waypoints )
-    return self.waypoints
-
-  def load_init_pose_fromFile(self):
-    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    # pdb.set_trace()
-    self.waypoints = xyzxyzw[0,:]
-    return self.waypoints
-
-  def load_waypoints(self):
-    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    # pdb.set_trace()
-    self.waypoints = xyzxyzw
-    return self.waypoints
-
-  def gen_waypoints(self):
-    Xs = list()
-    Ys = list()
-    Zs = list()
-    for i in range(waypoints_num):
-      # ------------------------------  cartesian constraint
-      x = np.random.uniform(x_min, x_max)
-      y = np.random.uniform(y_min, y_max)
-      z = np.random.uniform(z_min, z_max)
-      Xs.append(x)
-      Ys.append(y)
-      Zs.append(z)
-    xyz = np.vstack((Xs,Ys,Zs)).transpose()
-    self.waypoints = xyz
-    # df = pd.DataFrame(df, columns=(['x','y','z']))
-    return self.waypoints
-    # end of gen_waypoints()
-
-
-  def exec_wp(self, waypoint):
-    """Compute IK and move to a single 6D pose, with small Z retries if needed."""
-    base_xyz = np.array([waypoint[0], waypoint[1], waypoint[2]], dtype=float)
-
-    def _attempt_move(xyz):
-      hdr = Header(stamp=rospy.Time.now(), frame_id='base')
-      pose = PoseStamped(
-        header=hdr,
-        pose=Pose(
-          position=Point(x=xyz[0], y=xyz[1], z=xyz[2]),
-          orientation=Quaternion(x=rot_x, y=rot_y, z=rot_z, w=rot_w),
-        ),
+  def solve_with_baxter_ik(self, pos, quat):
+    hdr = Header(stamp=rospy.Time.now(), frame_id='base')
+    req = SolvePositionIKRequest()
+    pose = PoseStamped(
+      header=hdr,
+      pose=Pose(
+        position=Point(x=pos[0], y=pos[1], z=pos[2]),
+        orientation=Quaternion(x=quat[0], y=quat[1], z=quat[2], w=quat[3])
       )
-      print("ee pose -> %s" % _fmt_pos(xyz))
+    )
+    req.pose_stamp = [pose]
+    try:
+      rospy.wait_for_service(self.ik_nodespace, 2.0)
+      resp = self.iksvc(req)
+      if not resp.isValid or len(resp.joints) == 0:
+        return None
+      return list(resp.joints[0].position)
+    except Exception as e:
+      rospy.logwarn("Baxter IK service failed: %s" % str(e))
+      return None
 
-      self.ikreq.pose_stamp = [pose]
-      try:
-        rospy.wait_for_service(self.ik_nodespace, ik_timeout)
-        resp = self.iksvc(self.ikreq)
-      except (rospy.ServiceException, rospy.ROSException) as e:
-        rospy.logerr("IK service call failed: %s" % (e,))
-        return False
+  # ------------------- IK + Trajectory -------------------
 
-      # Baxter IK returns arrays
-      if not getattr(resp, "isValid", None) or len(resp.isValid) == 0:
-        print("INVALID POSE - IK returned empty/invalid response.")
-        return False
+  def compute_joint_trajectory(self, waypoints):
+    """
+    Compute joint trajectory from Cartesian waypoints.
+    Uses TRAC-IK primarily, with Baxter's built-in IK as fallback.
+    """
+    if not hasattr(self, "ik_solver"):
+      rospy.logwarn("TRAC-IK solver not initialized — using Baxter IK only.")
+      self.ik_solver = None
 
-      if not resp.isValid[0]:
-        return False
-
-      # Move
-      self._limb.set_joint_position_speed(self._speed)
-      limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-      self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
-                                        threshold=self._accuracy)
-      print("MOVED")
-      return True
-
-    # 1) Try the requested waypoint
-    if _attempt_move(base_xyz):
-      return True
-
-    # 2) If IK failed and retries are enabled, try small Z nudges
-    if ik_retry_dz > 0.0 and ik_max_retries > 0:
-      # First nudge: +dz
-      if ik_max_retries >= 1:
-        xyz_up = base_xyz.copy()
-        xyz_up[2] += ik_retry_dz
-        print("IK retry (+dz): %s" % _fmt_pos(xyz_up))
-        if _attempt_move(xyz_up):
-          return True
-      # Second nudge: -dz
-      if ik_max_retries >= 2:
-        xyz_dn = base_xyz.copy()
-        xyz_dn[2] -= ik_retry_dz
-        print("IK retry (-dz): %s" % _fmt_pos(xyz_dn))
-        if _attempt_move(xyz_dn):
-          return True
-
-    print("INVALID POSE - No Valid IK after retries for %s" % _fmt_pos(base_xyz))
-    return False
-
-
-  def exec_all_wps(self, waypoints):
-    all_ok = True
-    for waypoint in waypoints:
-      ok = self.exec_wp(waypoint)
-      if not ok:
-        all_ok = False
-        # If you prefer to stop on first failure, `return False` here instead.
-    return all_ok
-
-  def exec_traj(self):
-    rospy.sleep(1.0)
-    rospy.loginfo("[%s]:Waypoint execution started.\n" % (script_name))
-    print("  Press Ctrl-C to stop...")
-
-    # Set joint position speed ratio for execution
-    self._limb.set_joint_position_speed(self._speed)
-    loop_cntr = 0
-    # Loop until program is exited
-    while not rospy.is_shutdown():
-      loop_cntr += 1
-      print("Waypoint playback loop #%d " % (loop_cntr,))
-      if rospy.is_shutdown():
+    # --- Ensure joint state readiness ---
+    rospy.loginfo("Waiting for valid joint states ...")
+    timeout = rospy.Time.now() + rospy.Duration(5.0)
+    while rospy.Time.now() < timeout:
+      joints = [self._limb.joint_angle(j) for j in self.joint_names]
+      if all(a is not None for a in joints):
         break
-      self._limb.move_to_joint_positions(self.waypoints, timeout=20.0,
-                                            threshold=self._accuracy)
-      rospy.sleep(3.0)
-    self._limb.set_joint_position_speed(mov_speed)
+      rospy.sleep(0.1)
+
+    # --- Build trajectory list ---
+    joint_traj = []
+    rpy_tol = [0.01, 0.01, 0.01]
+    pos_tol = [0.005, 0.005, 0.005]
+
+    for i, wp in enumerate(waypoints):
+      x, y, z = wp[:3]
+      roll, pitch, yaw = -2.08, 1.29, 0.04  # Baxter fixed orientation
+      if not (self._x_min <= x <= self._x_max and
+              self._y_min <= y <= self._y_max and
+              self._z_min <= z <= self._z_max):
+        rospy.logwarn("Waypoint %d likely outside workspace: %.3f, %.3f, %.3f"
+                      % (i, x, y, z))
+
+      # --- Build pose ---
+      pose = Pose()
+      pose.position.x = x
+      pose.position.y = y
+      pose.position.z = z
+      q = tf.transformations.quaternion_from_euler(roll, pitch, yaw)
+      pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = q
+
+      # --- Safe seed vector ---
+      seed = [self._limb.joint_angle(j) for j in self.joint_names]
+      if any(a is None for a in seed):
+        rospy.logwarn("Joint states not yet available; using previous or zero seed.")
+        if hasattr(self, "last_valid_seed") and len(self.last_valid_seed) == len(self.joint_names):
+          seed = self.last_valid_seed
+        else:
+          seed = [0.0] * len(self.joint_names)
+      self.last_valid_seed = seed
+
+      # --- TRAC-IK computation ---
+      solution = None
+      if self.ik_solver:
+        try:
+          sol = self.ik_solver.get_ik(
+            seed,
+            pose.position.x, pose.position.y, pose.position.z,
+            pose.orientation.x, pose.orientation.y,
+            pose.orientation.z, pose.orientation.w,
+            pos_tol[0], pos_tol[1], pos_tol[2],
+            rpy_tol[0], rpy_tol[1], rpy_tol[2]
+          )
+          if sol is not None and len(sol) == len(self.joint_names):
+            solution = sol
+          else:
+            rospy.logwarn("TRAC-IK failed at waypoint %d" % i)
+        except Exception as e:
+          rospy.logwarn("TRAC-IK exception at waypoint %d: %s" % (i, e))
+
+      # --- Fallback: Baxter IK service ---
+      if solution is None:
+        rospy.logwarn("TRAC-IK failed at waypoint %d, trying Baxter IK..." % i)
+        try:
+          if not hasattr(self, "iksvc"):
+            self.ik_nodespace = "ExternalTools/%s/PositionKinematicsNode/IKService" % self._arm
+            self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
+            self.ikreq = SolvePositionIKRequest()
+          hdr = Header(stamp=rospy.Time.now(), frame_id="base")
+          self.ikreq.pose_stamp = [PoseStamped(header=hdr, pose=pose)]
+          rospy.wait_for_service(self.ik_nodespace, 2.0)
+          resp = self.iksvc(self.ikreq)
+          if resp.isValid[0]:
+            solution = list(resp.joints[0].position)
+          else:
+            rospy.logwarn("Baxter IK invalid at waypoint %d" % i)
+        except Exception as e:
+          rospy.logwarn("Baxter IK service failed: %s" % str(e))
+
+      # --- Save valid result ---
+      if solution is not None:
+        joint_traj.append(solution)
+      else:
+        rospy.logwarn("Both IK solvers failed at waypoint %d" % i)
+
+    if len(joint_traj) == 0:
+      rospy.logerr("TRAC-IK produced no valid points.")
+    else:
+      rospy.loginfo("Generated joint trajectory with %d valid points." % len(joint_traj))
+    return joint_traj
+
+
+  def exec_joint_trajectory(self, joint_traj):
+    if joint_traj is None or len(joint_traj) == 0:
+      rospy.logerr("exec_joint_trajectory(): Empty trajectory; skipping.")
+      return False
+
+    self._limb.set_joint_position_speed(self._speed)
+    joint_names = self._limb.joint_names()
+    total = len(joint_traj)
+    success_count = 0
+
+    rospy.loginfo("Starting joint trajectory execution (%d points)" % total)
+    for i, q in enumerate(joint_traj):
+      q_cmd = dict(zip(joint_names, q))
+      rospy.loginfo("  -> Moving to point %d/%d" % (i + 1, total))
+      try:
+        self._limb.move_to_joint_positions(
+          q_cmd,
+          timeout=10.0,
+          threshold=self._accuracy
+        )
+        success_count += 1
+      except Exception as e:
+        rospy.logwarn("Move failed at point %d: %s" % (i, str(e)))
+      rospy.sleep(0.25)
+
+    rospy.loginfo("Completed %d/%d trajectory points." %
+                  (success_count, total))
+    return success_count == total
+  # -------------------- Housekeeping ---------------------
 
   def clean_shutdown(self):
-      print("\nExiting example...")
-      if not self._init_state:
-          print("Disabling robot...")
-          self._rs.disable()
-      return True
+    print("\nExiting example...")
+    if not self._rs.state().enabled:
+      print("Disabling robot...")
+      self._rs.disable()
+    return True
 
-# def parse_waypoints():
-#   if len(sys.argv) < 2:
-#     print("[ERROR] No waypoints provided.")
-#     print("Usage: rosrun rs_extractor2 mov_ee_wps.py '[[x1,y1,z1],[x2,y2,z2]]'")
-#     sys.exit(1)
-#   arg_str = sys.argv[1]
-#   # Try JSON first, fallback to literal_eval
-#   try:
-#     waypoints = json.loads(arg_str)
-#   except Exception:
-#     try:
-#       waypoints = ast.literal_eval(arg_str)
-#     except Exception as e:
-#       print("[ERROR] Failed to parse waypoints: %s" % e)
-#       print("Received string: %s" % arg_str)
-#       sys.exit(1)
-#   # Validate structure
-#   if not isinstance(waypoints, list) or not all(isinstance(w, list) for w in waypoints):
-#     print("[ERROR] Invalid waypoint format. Expected [[x,y,z], [x,y,z], ...]")
-#     sys.exit(1)
-#   print("[INFO] Parsed waypoints: %s" % waypoints)
-#   return waypoints
-
-def parse_waypoints():
-  if len(sys.argv) < 2:
-    print("[ERROR] No waypoints provided.")
-    print("Usage: rosrun rs_extractor2 mov_ee_wps.py '[[x1,y1,z1],[x2,y2,z2]]'")
+# ---------------------------------------------------- Helper Functions
+def extract_waypoints(test_name, traj_dict):
+  """Extract and return waypoints as numpy array"""
+  if test_name not in traj_dict:
+    print("[ERROR] Test name '%s' not found in trajectories." % test_name)
+    print("Available keys: %s" % ", ".join(sorted(traj_dict.keys())))
     sys.exit(1)
-  arg_str = sys.argv[1]
-  # Try JSON first, then Python literal as fallback
-  try:
-    waypoints = json.loads(arg_str)
-  except Exception:
-    try:
-      waypoints = ast.literal_eval(arg_str)
-    except Exception as e:
-      print("[ERROR] Failed to parse waypoints: %s" % e)
-      print("Received string: %s" % arg_str)
-      sys.exit(1)
-  if (not isinstance(waypoints, list) or
-      not all(isinstance(w, list) and len(w) == 3 for w in waypoints)):
-    print("[ERROR] Invalid waypoint format. Expected [[x,y,z], [x,y,z], ...]")
-    sys.exit(1)
-  print("[INFO] Parsed waypoints: %s" % waypoints)
+  waypoints = np.array(traj_dict[test_name], dtype=float)
+  print("[INFO] Waypoints for %s:\n%s" % (test_name, waypoints))
   return waypoints
 
-def _fmt_pos(p):
-  return "x: %.3f, y: %.3f, z: %.3f" % (p[0], p[1], p[2])
 
+def parse_test_name():
+  if len(sys.argv) < 2:
+    print("[ERROR] No test name provided.")
+    print("Usage: rosrun rs_extractor2 mov_ee_wps.py test_001")
+    sys.exit(1)
+  return sys.argv[1]
 
+def load_trajectories(path):
+  if not os.path.exists(path):
+    rospy.logerr("Trajectory file not found: %s" % path)
+    sys.exit(1)
+  with open(path, "r") as f:
+    return json.load(f)
+
+def pose_to_mat(p, q):
+  T = quaternion_matrix(q)
+  T[0, 3] = p[0]
+  T[1, 3] = p[1]
+  T[2, 3] = p[2]
+  return T
+
+def interpolate_waypoints(points, step=0.01):
+  """
+  Generate interpolated waypoints spaced ~step meters apart
+  between each consecutive pair of input waypoints.
+  """
+  interp_points = []
+  for i in range(len(points) - 1):
+    p1 = np.array(points[i])
+    p2 = np.array(points[i + 1])
+    vec = p2 - p1
+    dist = np.linalg.norm(vec)
+    if dist < 1e-6:
+      interp_points.append(p1)
+      continue
+    num_steps = int(dist / step)
+    for j in range(num_steps + 1):
+      alpha = float(j) / num_steps
+      interp_points.append(p1 + alpha * vec)
+  interp_points.append(points[-1])  # ensure last point included
+  return np.array(interp_points)
+
+# ----------------------------------------------------------- Main
 def main():
-  waypoints = parse_waypoints()
-  rospy.loginfo("[%s]:Parsed waypoints: %s" % (script_name, waypoints))
-  rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
-  rospy.init_node(node_name, anonymous=True)
-  manipulator = waypoint_manipulation_manager()
-  manipulator.load_waypoints_var(waypoints, loop_lim)
-  rospy.sleep(post_wp_gen_sleep_secs)
-  # manipulator.exec_all_wps(manipulator.waypoints)
-  ok = manipulator.exec_all_wps(manipulator.waypoints)
-  if not ok:
-    rospy.logwarn("[%s]: Some waypoints could not be reached." % script_name)
+  # Parse test name (e.g. "test_001")
+  test_name = parse_test_name()
 
-  rospy.loginfo("[%s]: Node initialized successfully." % script_name)
-  # Register clean shutdown
-  manipulator.clean_shutdown()
-  rospy.on_shutdown(manipulator.clean_shutdown)
+  # Load trajectory dictionary and extract points
+  traj_dict = load_trajectories(TRAJ_FILE)
+  if test_name not in traj_dict:
+    rospy.logerr("Test name '%s' not found in trajectories file." % test_name)
+    sys.exit(1)
+
+  waypoints = np.array(traj_dict[test_name])
+  rospy.loginfo("[INFO] Loaded %d base waypoints for %s" %
+                (len(waypoints), test_name))
+
+  # Initialize ROS node
+  rospy.loginfo("[%s]: Initializing node: %s ..." % (script_name, node_name))
+  rospy.init_node(node_name, anonymous=True)
+  manip = WaypointManager()
+
+  # Extend trajectory (loop waypoints)
+  wps_extended = np.tile(waypoints, (loop_lim, 1))
+  rospy.loginfo("[INFO] Total repeated waypoints: %d (looped %d×)" %
+                (len(wps_extended), loop_lim))
+
+  rospy.sleep(post_wp_gen_sleep_secs)
+
+  # Compute and execute joint trajectory
+  joint_traj = manip.compute_joint_trajectory(wps_extended)
+  rospy.loginfo("[INFO] Generated joint trajectory with %d valid points." %
+                len(joint_traj))
+
+  if joint_traj is not None and len(joint_traj) > 0:
+    success = manip.exec_joint_trajectory(joint_traj)
+  else:
+    rospy.logerr("[ERROR] exec_joint_trajectory(): Empty trajectory.")
+    success = False
+
+  if not success:
+    rospy.logwarn("[%s]: Some waypoints failed IK or motion execution." %
+                  script_name)
+
+  manip.clean_shutdown()
+  rospy.on_shutdown(manip.clean_shutdown)
+  rospy.loginfo("[%s]: Completed execution for %s" % (script_name, test_name))
 
 
 if __name__ == '__main__':

@@ -81,15 +81,30 @@ def stop_process(proc):
 
 
 
-def run_mov_ee_wps(waypoints):
-  """Run mov_ee_wps.py in a new xterm with JSON-safe quoting."""
-  wp_str = json.dumps(waypoints)              # valid JSON string
-  wp_escaped = wp_str.replace('"', '\\"')     # escape quotes for bash -c
-  cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
+# def run_mov_ee_wps(waypoints):
+#   """Run mov_ee_wps.py in a new xterm with JSON-safe quoting."""
+#   wp_str = json.dumps(waypoints)              # valid JSON string
+#   wp_escaped = wp_str.replace('"', '\\"')     # escape quotes for bash -c
+#   cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
 
-  print("[ln:0090]>mov_ee_wps.py command: %s" % cmd)
-  full_cmd = "xterm -hold -e bash -i -c \"rosrun rs_extractor2 mov_ee_wps.py '%s'\"" % wp_escaped
+#   print("[ln:0090]>mov_ee_wps.py command: %s" % cmd)
+#   full_cmd = "xterm -hold -e bash -i -c \"rosrun rs_extractor2 mov_ee_wps.py '%s'\"" % wp_escaped
+#   log("[ln:0093]>Running in new xterm: %s" % full_cmd)
+#   proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
+#   proc.wait()
+#   return True
+
+def run_mov_ee_wps(test_name):
+  """Run mov_ee_wps.py in a new xterm with the given test name."""
+  # Construct command safely
+  cmd = "rosrun rs_extractor2 mov_ee_wps.py %s" % test_name
+  log("[ln:0090]>mov_ee_wps.py command: %s" % cmd)
+
+  # Run in xterm for visibility and manual interruption if needed
+  full_cmd = "xterm -hold -e bash -i -c \"%s\"" % cmd
   log("[ln:0093]>Running in new xterm: %s" % full_cmd)
+
+  # Execute and wait for completion
   proc = subprocess.Popen(full_cmd, shell=True, preexec_fn=os.setsid)
   proc.wait()
   return True
@@ -221,7 +236,9 @@ def main():
   log_data = read_log()
   mode = choose_mode(log_data)
   bag_process = None
-  for test_name, waypoints in sorted(trajectories.items()):
+
+  # --- FIXED LOOP ---
+  for test_name, _ in sorted(trajectories.items()):
     for i in range(1, RUNS_PER_TEST + 1):
       run_id = "r%03d" % i
       if not should_run_test(log_data, test_name, run_id, mode):
@@ -234,35 +251,23 @@ def main():
 
       bag_filename = "%s_%s.bag" % (test_name, run_id)
       bag_path = os.path.join(OUTPUT_DIR, bag_filename)
-      # rosbag_cmd = "rosbag record %s -O %s" % (RECORD_TOPICS, bag_path)
 
-
-      # rosbag_cmd = "rosbag record %s -O %s" % (RECORD_TOPICS, bag_path)
-
-      # --- start rosbag recording ---
       log("Starting rosbag recording ...")
-
       print("[ln:212]> bag_path: %s" % bag_path)
       print("[ln:213]> RECORD_TOPICS: %s" % RECORD_TOPICS)
+
       rosbag_pid = start_rosbag_recording(output_filename=bag_path, topics=RECORD_TOPICS)
       time.sleep(3)
 
       log("Starting test %s run %s" % (test_name, run_id))
-      # wp_str = json.dumps(waypoints)
-      # move_cmd = "rosrun rs_extractor2 mov_ee_wps.py '%s'" % wp_str
-      # success = run_cmd_blocking(move_cmd)
-      success = run_mov_ee_wps(waypoints)
+      success = run_mov_ee_wps(test_name)
 
-      # ----  stop rosbag recording ---
       stop_rosbag(rosbag_pid)
-
 
       bag_active = bag_path + ".active"
       if os.path.exists(bag_active):
         os.rename(bag_active, bag_path)
       time.sleep(2)
-
-
 
       if success and os.path.exists(bag_path):
         write_log(test_name, run_id, "SUCCESS")
