@@ -22,7 +22,8 @@ import yaml
 import rospy
 
 import baxter_interface
-from baxter_interface import CHECK_VERSION
+# CHECK_VERSION may not be exposed by this baxter_interface version; use RobotEnable() without it.
+# from baxter_interface import CHECK_VERSION
 
 from geometry_msgs.msg import PoseStamped, Pose, Point, Quaternion
 from baxter_core_msgs.srv import SolvePositionIK, SolvePositionIKRequest
@@ -34,30 +35,34 @@ from baxter_core_msgs.srv import SolvePositionIK, SolvePositionIKRequest
 # Which arm to use: 'left' or 'right'
 ARM = 'left'
 
-# Waypoints in Cartesian space (base frame), edit these as needed.
-# You can add as many as you like.
+loop_en = True
+loop = 5
 WAYPOINTS = [
     {
-        'position': {'x': 0.6, 'y': 0.25, 'z': 0.10},
-        'orientation': {'x': 0.0, 'y': 1.0, 'z': 0.0, 'w': 0.0}
+        'position': {'x': 0.5, 'y': 1.0, 'z': 0.65},
+        'orientation': {'x': -0.58, 'y': 0.41, 'z': 0.27, 'w': 0.65}
     },
     {
-        'position': {'x': 0.7, 'y': 0.10, 'z': 0.15},
-        'orientation': {'x': 0.0, 'y': 1.0, 'z': 0.0, 'w': 0.0}
+        'position': {'x': 0.5, 'y': 1.15, 'z': 0.65},
+        'orientation': {'x': -0.58, 'y': 0.41, 'z': 0.27, 'w': 0.65}
     },
     {
-        'position': {'x': 0.65, 'y': -0.10, 'z': 0.20},
-        'orientation': {'x': 0.0, 'y': 1.0, 'z': 0.0, 'w': 0.0}
+        'position': {'x': 0.5, 'y': 1.3, 'z': 0.65},
+        'orientation': {'x': -0.58, 'y': 0.41, 'z': 0.27, 'w': 0.65}
     },
 ]
+
+if loop_en:
+  WAYPOINTS = WAYPOINTS * loop  # repeat waypoints
+
 
 # Execution / output options
 EXECUTE_TRAJECTORY = True      # If True: stream trajectory to the arm
 SAVE_TO_FILE       = True      # If True: save trajectory to YAML
-OUTPUT_FILE_PATH   = '/tmp/baxter_joint_trajectory.yaml'
+OUTPUT_FILE_PATH   = '/home/smerx/ros_ws/testrun_trajectories/baxter_joint_trajectory.yaml'
 
 # Timing parameters
-TIME_PER_SEGMENT   = 4.0       # seconds per waypoint-to-waypoint segment
+TIME_PER_SEGMENT   = 2.0       # seconds per waypoint-to-waypoint segment
 TRAJ_RATE_HZ       = 50.0      # command update rate (Hz)
 
 # Joint limit dictionary (radians).
@@ -293,12 +298,13 @@ def save_trajectory_to_yaml(joint_names, trajectory, file_path):
 
 def main():
     rospy.init_node('baxter_waypoint_ik_trajectory')
-
     # Enable robot
-    rs = baxter_interface.RobotEnable(CHECK_VERSION)
+    # Some baxter_interface versions don't expose CHECK_VERSION; call RobotEnable() without it.
+    rs = baxter_interface.RobotEnable()
     init_state = rs.state().enabled
     if not init_state:
         rospy.loginfo("Enabling robot...")
+        rs.enable()
         rs.enable()
 
     limb = baxter_interface.Limb(ARM)

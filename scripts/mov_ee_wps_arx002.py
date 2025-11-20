@@ -19,7 +19,7 @@ import struct
 
 # ----------------------------- Robot & default orientation
 limb_name = "left"
-rot_x, rot_y, rot_z, rot_w = -0.583028843698, 0.407520456862, 0.269104916197, 0.649297303809
+rot_x, rot_y, rot_z, rot_w = -0.58, 0.41, 0.27, 0.65
 speed = 0.3
 accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE
 
