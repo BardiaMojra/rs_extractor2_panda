@@ -37,6 +37,7 @@ ARM = 'left'
 
 loop_en = True
 loop = 5
+run_loop = 3
 WAYPOINTS = [
   {
     'position': {'x': 0.5, 'y': 1.0, 'z': 0.65},
@@ -267,7 +268,7 @@ def execute_trajectory(limb, joint_names, trajectory, rate_hz):
 
   for point in trajectory:
     if rospy.is_shutdown():
-        break
+      break
 
     # Basic time sync – can be improved by looking at point['time']
     now = rospy.Time.now().to_sec() - t_start
@@ -291,94 +292,107 @@ def save_trajectory_to_yaml(joint_names, trajectory, file_path):
     rospy.loginfo("Saved trajectory to %s" % file_path)
 
 
+def compute_joint_space_waypoints(limb, ik_service):
+  joint_waypoints = []
+  prev_joint = None
+  rospy.loginfo("Solving IK for %d waypoints..." % len(WAYPOINTS))
+
+  for idx, wp in enumerate(WAYPOINTS):
+    rospy.loginfo("Waypoint %d: %s" % (idx, str(wp)))
+    seed = limb.joint_angles() if idx == 0 else joint_waypoints[-1]
+    q = solve_ik_for_waypoint(ik_service, limb, wp, seed_angles=seed)
+    if q is None:
+      rospy.logerr("Failed to find IK solution for waypoint %d, aborting." % idx)
+      return
+
+    # Joint limit check
+    if not within_joint_limits(q):
+      rospy.logerr("Waypoint %d IK solution violates joint limits, aborting." % idx)
+      return
+
+    # Simple configuration jump check
+    if not configuration_delta_ok(prev_joint, q):
+      rospy.logerr("Waypoint %d solution considered unsafe (large jump), aborting." % idx)
+      return
+
+    joint_waypoints.append(q)
+    prev_joint = q
+  rospy.loginfo("IK solved for all waypoints.")
+  return joint_waypoints
+
+def build_timed_joint_space_trajectory(joint_waypoints,
+                                       joint_names,
+                                       TIME_PER_SEGMENT,
+                                       TRAJ_RATE_HZ):
+  if len(joint_waypoints) < 2:
+    rospy.logwarn("Only one joint waypoint, nothing to interpolate.")
+    return
+  rospy.loginfo("Building joint-space trajectory...")
+  trajectory = build_full_trajectory(joint_waypoints,
+                                      joint_names,
+                                      TIME_PER_SEGMENT,
+                                      TRAJ_RATE_HZ)
+  rospy.loginfo("Trajectory has %d points, total time ~%.2f s" %
+                (len(trajectory), trajectory[-1]['time']))
+  return trajectory
+
+
 # ---------------------------------------------------------------------------
 # MAIN
 # ---------------------------------------------------------------------------
 
 def main():
-    rospy.init_node('baxter_waypoint_ik_trajectory')
-    # Enable robot
-    # Some baxter_interface versions don't expose CHECK_VERSION; call RobotEnable() without it.
-    rs = baxter_interface.RobotEnable()
-    init_state = rs.state().enabled
-    if not init_state:
-        rospy.loginfo("Enabling robot...")
-        rs.enable()
-        rs.enable()
+  rospy.init_node('baxter_waypoint_ik_trajectory')
+  # Enable robot
+  # Some baxter_interface versions don't expose CHECK_VERSION; call RobotEnable() without it.
+  rs = baxter_interface.RobotEnable()
+  init_state = rs.state().enabled
+  if not init_state:
+      rospy.loginfo("Enabling robot...")
+      rs.enable()
+      rs.enable()
 
-    limb = baxter_interface.Limb(ARM)
-    joint_names = limb.joint_names()
+  limb = baxter_interface.Limb(ARM)
+  joint_names = limb.joint_names()
 
-    # IK service for chosen arm
-    ik_service_name = "/ExternalTools/%s/PositionKinematicsNode/IKService" % ARM
-    rospy.loginfo("Waiting for IK service: %s" % ik_service_name)
-    rospy.wait_for_service(ik_service_name)
-    ik_service = rospy.ServiceProxy(ik_service_name, SolvePositionIK)
-    rospy.loginfo("IK service ready.")
+  # IK service for chosen arm
+  ik_service_name = "/ExternalTools/%s/PositionKinematicsNode/IKService" % ARM
+  rospy.loginfo("Waiting for IK service: %s" % ik_service_name)
+  rospy.wait_for_service(ik_service_name)
+  ik_service = rospy.ServiceProxy(ik_service_name, SolvePositionIK)
+  rospy.loginfo("IK service ready.")
 
-    # ----------------------------------------------------------------------
-    # 1) Compute joint-space waypoints via IK
-    # ----------------------------------------------------------------------
-    joint_waypoints = []
-    prev_joint = None
+  # ----------------------------------------------------------------------
+  # 1) Compute joint-space waypoints via IK
+  # ----------------------------------------------------------------------
 
-    rospy.loginfo("Solving IK for %d waypoints..." % len(WAYPOINTS))
+  joint_waypoints = compute_joint_space_waypoints(limb, ik_service)
 
-    for idx, wp in enumerate(WAYPOINTS):
-        rospy.loginfo("Waypoint %d: %s" % (idx, str(wp)))
-        seed = limb.joint_angles() if idx == 0 else joint_waypoints[-1]
+  # ----------------------------------------------------------------------
+  # 2) Build time-parameterized joint-space trajectory
+  # ----------------------------------------------------------------------
 
-        q = solve_ik_for_waypoint(ik_service, limb, wp, seed_angles=seed)
-        if q is None:
-            rospy.logerr("Failed to find IK solution for waypoint %d, aborting." % idx)
-            return
+  trajectory = build_timed_joint_space_trajectory(joint_waypoints,
+                                                  joint_names,
+                                                  TIME_PER_SEGMENT,
+                                                  TRAJ_RATE_HZ)
 
-        # Joint limit check
-        if not within_joint_limits(q):
-            rospy.logerr("Waypoint %d IK solution violates joint limits, aborting." % idx)
-            return
+  # ----------------------------------------------------------------------
+  # 3) Execute and/or save
+  # ----------------------------------------------------------------------
+  if SAVE_TO_FILE:
+    save_trajectory_to_yaml(joint_names, trajectory, OUTPUT_TRAJ_FILE_PATH)
 
-        # Simple configuration jump check
-        if not configuration_delta_ok(prev_joint, q):
-            rospy.logerr("Waypoint %d solution considered unsafe (large jump), aborting." % idx)
-            return
+  if EXECUTE_TRAJECTORY:
+    rospy.loginfo("Executing trajectory on %s arm..." % ARM)
+    execute_trajectory(limb, joint_names, trajectory, TRAJ_RATE_HZ)
+    rospy.loginfo("Trajectory execution done.")
 
-        joint_waypoints.append(q)
-        prev_joint = q
-
-    rospy.loginfo("IK solved for all waypoints.")
-
-    # ----------------------------------------------------------------------
-    # 2) Build time-parameterized joint-space trajectory
-    # ----------------------------------------------------------------------
-    if len(joint_waypoints) < 2:
-        rospy.logwarn("Only one joint waypoint, nothing to interpolate.")
-        return
-
-    rospy.loginfo("Building joint-space trajectory...")
-    trajectory = build_full_trajectory(joint_waypoints,
-                                       joint_names,
-                                       TIME_PER_SEGMENT,
-                                       TRAJ_RATE_HZ)
-    rospy.loginfo("Trajectory has %d points, total time ~%.2f s" %
-                  (len(trajectory), trajectory[-1]['time']))
-
-    # ----------------------------------------------------------------------
-    # 3) Execute and/or save
-    # ----------------------------------------------------------------------
-    if SAVE_TO_FILE:
-        save_trajectory_to_yaml(joint_names, trajectory, OUTPUT_TRAJ_FILE_PATH)
-
-    if EXECUTE_TRAJECTORY:
-        rospy.loginfo("Executing trajectory on %s arm..." % ARM)
-        execute_trajectory(limb, joint_names, trajectory, TRAJ_RATE_HZ)
-        rospy.loginfo("Trajectory execution done.")
-
-    rospy.loginfo("Done.")
+  rospy.loginfo("Done.")
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except rospy.ROSInterruptException:
-        pass
+  try:
+    main()
+  except rospy.ROSInterruptException:
+    pass
