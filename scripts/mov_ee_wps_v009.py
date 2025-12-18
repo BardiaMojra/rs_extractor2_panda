@@ -77,6 +77,7 @@ ARM = 'left'
 
 SESSION_NAME = "dataset_session_001" # Session name and base directory (under user home)
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions
+OUTPUT_DIR = os.path.join(BASE_ROOT, SESSION_NAME, "trajectories")
 
 # Execution / output options
 EXECUTE_TRAJECTORY  = True      # If True: stream trajectory to the arm
