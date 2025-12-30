@@ -255,7 +255,7 @@ def write_run_log(run_dir, bag_label, test_cfg, run_idx, waypoint_count, status,
     'waypoint_loop': test_cfg.waypoint_loop,
     'waypoint_count': waypoint_count,
     'testrun_loop': test_cfg.testrun_loop,
-    'trajectory_file': trajectory_file,
+    'trajectory_file': trajectory_file+".csv",
   }
   with open(log_path, 'w') as f:
     yaml.safe_dump(data, f, default_flow_style=False)
@@ -310,6 +310,7 @@ def main():
   for run_idx in range(1, cfg.testrun_loop + 1):
     bag_label = "%s_r%03d" % (cfg.test_label, run_idx)
     run_dir = os.path.join(test_dir, bag_label)
+    traj_dir = os.path.join(run_dir, bag_label + "traj")
     ensure_directory(run_dir)
     logger = RunLogger(os.path.join(run_dir, "%s.log" % bag_label))
     logger.info("Starting run %s with %d waypoints (loop %d)" % (bag_label, waypoint_count, cfg.waypoint_loop))
@@ -324,7 +325,7 @@ def main():
           if ans.strip().lower() != 'y':
             logger.error("User aborted due to unreachable waypoint.")
             write_run_log(run_dir, bag_label, cfg, run_idx, waypoint_count, status='failed',
-                          notes='Waypoint out of workspace', trajectory_file=None)
+                          notes='Waypoint out of workspace', trajectory_file=traj_dir)
             return
         pose_st = make_pose_stamped(wp)
         logger.info("Waypoint %d pose: %s" % (idx + 1, wp))
@@ -332,7 +333,7 @@ def main():
         if sol is None:
           logger.error("IK failed at waypoint %d; aborting run %s" % (idx + 1, bag_label))
           write_run_log(run_dir, bag_label, cfg, run_idx, waypoint_count, status='failed',
-                        notes='IK failed at waypoint %d' % (idx + 1), trajectory_file=None)
+                        notes='IK failed at waypoint %d' % (idx + 1), trajectory_file=traj_dir)
           return
         logger.info("IK success via %s" % src)
         joint_sequence.append(sol)
