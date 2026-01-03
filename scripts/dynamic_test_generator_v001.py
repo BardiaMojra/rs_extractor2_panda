@@ -28,9 +28,15 @@ import os
 import json
 import random
 import itertools
+import pypcd
+import datetime
+import numpy as np
+import test
 try:
     import matplotlib
-    matplotlib.use('Agg')
+    # Use interactive backend when a display is available; otherwise fall back to Agg.
+    if not (os.environ.get("DISPLAY") or os.name == "nt"):
+      matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
     HAVE_MPL = True
@@ -47,8 +53,9 @@ except ImportError:
 
 NUM_TESTS = 5 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
-SESSION_NAME = "dataset_session_001" # Session name and base directory (under user home)
+SESSION_NAME = "dataset_session_001" + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions
+
 WAYPOINT_LOOP = 5
 TESTRUN_LOOP = 3
 # Default orientation (same for all waypoints)
@@ -56,6 +63,22 @@ rot_x, rot_y, rot_z, rot_w = -0.58, 0.41, 0.27, 0.65
 
 # Home/init pose waypoint
 INIT_POSE_XYZ = [0.467657276182, 1.03632715358, 0.562434023692]
+
+
+# Workspace bounds (approximate reachable box for Baxter left arm in sim)
+X_MIN, X_MAX = 0.2, 0.9
+Y_MIN, Y_MAX = -0.8, 0.8
+Z_MIN, Z_MAX = 0.0, 1.0
+
+BOUNDBOX_NPOINTS = 20
+ARM_REACH_RADIUS = 0.9  # meters
+ARM_BASE_XYZ = [0.0, 0.7, 0.0]  # approximate left arm base position in world frame
+
+
+REFERENCE_PCD_PATH = "pcd_crop/dlo_crop_box.pcd"
+
+
+
 
 # ---------------------------------------------------------------------------
 # WAYPOINT DEFINITIONS (27 XYZ points)
@@ -104,58 +127,56 @@ wp_names = [
     'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'
 ]
 
-# Workspace bounds (approximate reachable box for Baxter left arm in sim)
-X_MIN, X_MAX = 0.2, 0.9
-Y_MIN, Y_MAX = -0.8, 0.8
-Z_MIN, Z_MAX = 0.0, 1.0
 
 # ---------------------------------------------------------------------------
 # HELPER FUNCTIONS
 # ---------------------------------------------------------------------------
 
 def ensure_dir(path):
-    """Create directory if it does not exist (Python 2.7-compatible)."""
-    if not os.path.isdir(path):
-        try:
-            os.makedirs(path)
-        except OSError:
-            # Path may have been created between check and makedirs
-            if not os.path.isdir(path):
-                raise
+  """Create directory if it does not exist (Python 2.7-compatible)."""
+  if not os.path.isdir(path):
+    try:
+      os.makedirs(path)
+    except OSError:
+      # Path may have been created between check and makedirs
+      if not os.path.isdir(path):
+        raise
 
 
 def waypoint_to_dict(point):
-    """Convert [x, y, z] waypoint list into dict with position + default orientation."""
-    return {
-        "position": {
-            "x": float(point[0]),
-            "y": float(point[1]),
-            "z": float(point[2])
-        },
-        "orientation": {
-            "x": float(rot_x),
-            "y": float(rot_y),
-            "z": float(rot_z),
-            "w": float(rot_w)
-        }
-    }
+  """Convert [x, y, z] waypoint list into dict with position + default orientation."""
+  return {
+          "position":
+            {
+              "x": float(point[0]),
+              "y": float(point[1]),
+              "z": float(point[2])
+            },
+          "orientation":
+            {
+              "x": float(rot_x),
+              "y": float(rot_y),
+              "z": float(rot_z),
+              "w": float(rot_w)
+            }
+         }
 
 
 def clamp_point(point):
-    """Clamp a waypoint to the reachable workspace box."""
-    x = min(max(point[0], X_MIN), X_MAX)
-    y = min(max(point[1], Y_MIN), Y_MAX)
-    z = min(max(point[2], Z_MIN), Z_MAX)
-    return [x, y, z]
+  """Clamp a waypoint to the reachable workspace box."""
+  x = min(max(point[0], X_MIN), X_MAX)
+  y = min(max(point[1], Y_MIN), Y_MAX)
+  z = min(max(point[2], Z_MIN), Z_MAX)
+  return [x, y, z]
 
 
 def write_clamped_summary(config_dir, clamped_dict):
-    ensure_dir(config_dir)
-    clamped_path = os.path.join(config_dir, "clamped_waypoints.json")
-    with open(clamped_path, "w") as f:
-        json.dump(clamped_dict, f, indent=2, sort_keys=True)
-    print("Wrote clamped waypoint summary to %s" % clamped_path)
-    return clamped_path
+  ensure_dir(config_dir)
+  clamped_path = os.path.join(config_dir, "clamped_waypoints.json")
+  with open(clamped_path, "w") as f:
+      json.dump(clamped_dict, f, indent=2, sort_keys=True)
+  print("Wrote clamped waypoint summary to %s" % clamped_path)
+  return clamped_path
 
 
 def save_pointcloud_txt(config_dir, clamped_list, names):
@@ -238,11 +259,299 @@ def save_scatter_plot(config_dir, clamped_list, names):
     print("Saved waypoint scatter plot to %s" % img_path)
     return img_path
 
+def load_pcd_to_np(path):
+  pc = pypcd.PointCloud.from_path(path)
+  x = pc.pc_data['x']
+  y = pc.pc_data['y']
+  z = pc.pc_data['z']
+  xyz = np.vstack((x, y, z)).T
+
+  # Try to extract color if present
+  if 'rgb' in pc.pc_data.dtype.names:
+    # Decode PCL-style packed float32 RGB
+    rgb_float = pc.pc_data['rgb'].view(np.float32)
+    rgb_uint32 = rgb_float.view(np.uint32)
+    r = np.asarray((rgb_uint32 >> 16) & 255, dtype=np.uint8)
+    g = np.asarray((rgb_uint32 >> 8) & 255, dtype=np.uint8)
+    b = np.asarray(rgb_uint32 & 255, dtype=np.uint8)
+    rgb = np.vstack((r, g, b)).T / 255.0
+  else:
+    rgb = np.tile(np.array([[0.5, 0.5, 0.5]]), (xyz.shape[0], 1))
+  # join xyz and rgb
+  xyzrgb = np.hstack((xyz, rgb))
+  return xyzrgb
+
+def load_pcd(path):
+  pc = pypcd.PointCloud.from_path(path)
+  return pc
+
+def create_bound_box_np(npoints, x_min, x_max, y_min, y_max, z_min, z_max):
+  """
+  Create points along the 12 edges of an axis-aligned bounding box.
+  Returns an array of shape (npoints*12, 6) suitable for scatter/PCD output,
+  with XYZ plus RGB (0-1) giving each edge a unique color.
+  """
+  if np is None:
+    raise ImportError("numpy is required to generate bounding-box points")
+  npoints = max(int(npoints), 2)
+
+  def _edge(p0, p1):
+    return np.linspace(p0, p1, npoints)
+
+  corners = [
+    np.array([x_min, y_min, z_min]),
+    np.array([x_max, y_min, z_min]),
+    np.array([x_max, y_max, z_min]),
+    np.array([x_min, y_max, z_min]),
+    np.array([x_min, y_min, z_max]),
+    np.array([x_max, y_min, z_max]),
+    np.array([x_max, y_max, z_max]),
+    np.array([x_min, y_max, z_max]),
+  ]
+
+  edges = [
+    (0, 1), (1, 2), (2, 3), (3, 0),  # bottom face
+    (4, 5), (5, 6), (6, 7), (7, 4),  # top face
+    (0, 4), (1, 5), (2, 6), (3, 7),  # vertical edges
+  ]
+
+  edge_colors = [
+    (1.0, 0.0, 0.0),   # red
+    (0.0, 1.0, 0.0),   # green
+    (0.0, 0.0, 1.0),   # blue
+    (1.0, 1.0, 0.0),   # yellow
+    (1.0, 0.0, 1.0),   # magenta
+    (0.0, 1.0, 1.0),   # cyan
+    (0.5, 0.5, 0.0),   # olive
+    (0.5, 0.0, 0.5),   # purple
+    (0.0, 0.5, 0.5),   # teal
+    (0.8, 0.3, 0.3),   # soft red
+    (0.3, 0.8, 0.3),   # soft green
+    (0.3, 0.3, 0.8),   # soft blue
+  ]
+
+  pts_with_colors = []
+  for (i, j), color in zip(edges, edge_colors):
+    line_pts = _edge(corners[i], corners[j])
+    color_block = np.tile(np.array(color), (line_pts.shape[0], 1))
+    pts_with_colors.append(np.hstack((line_pts, color_block)))
+
+  return np.vstack(pts_with_colors)
+
+
+def join_np_to_pcd(ref_pcd, points_np):
+  """
+  Convert ref_pcd to xyzrgb, append points_np (3- or 6-col), and return a new PointCloud.
+  """
+  # Extract xyz from ref
+  x = ref_pcd.pc_data['x']
+  y = ref_pcd.pc_data['y']
+  z = ref_pcd.pc_data['z']
+  xyz = np.vstack((x, y, z)).T
+
+  # Extract or default RGB
+  if 'rgb' in ref_pcd.pc_data.dtype.names:
+    rgb_float = ref_pcd.pc_data['rgb'].view(np.float32)
+    rgb_uint32 = rgb_float.view(np.uint32)
+    r = np.asarray((rgb_uint32 >> 16) & 255, dtype=np.uint8)
+    g = np.asarray((rgb_uint32 >> 8) & 255, dtype=np.uint8)
+    b = np.asarray(rgb_uint32 & 255, dtype=np.uint8)
+    rgb = np.vstack((r, g, b)).T / 255.0
+  elif all(ch in ref_pcd.pc_data.dtype.names for ch in ('r', 'g', 'b')):
+    r = ref_pcd.pc_data['r']
+    g = ref_pcd.pc_data['g']
+    b = ref_pcd.pc_data['b']
+    rgb = np.vstack((r, g, b)).T
+  else:
+    rgb = np.tile(np.array([[0.5, 0.5, 0.5]]), (xyz.shape[0], 1))
+
+  base_xyzrgb = np.hstack((xyz, rgb))
+
+  # Normalize incoming points to xyzrgb
+  pts = np.asarray(points_np, dtype=float)
+  if pts.ndim == 1:
+    pts = pts.reshape(1, -1)
+  if pts.size == 0:
+    new_pts = np.zeros((0, 6))
+  elif pts.shape[1] >= 6:
+    new_pts = pts[:, :6]
+  elif pts.shape[1] == 3:
+    default_color = np.array([[0.6, 0.6, 0.6]])
+    colors = np.tile(default_color, (pts.shape[0], 1))
+    new_pts = np.hstack((pts, colors))
+  else:
+    raise ValueError("points_np must have 3 or 6 columns")
+
+  comb_xyzrgb_np = np.vstack((base_xyzrgb, new_pts)).astype(np.float32)
+
+  # Build structured array
+  dtype = [('x', 'f4'), ('y', 'f4'), ('z', 'f4'),
+           ('r', 'f4'), ('g', 'f4'), ('b', 'f4')]
+  pc_data = np.zeros(comb_xyzrgb_np.shape[0], dtype=dtype)
+  pc_data['x'] = comb_xyzrgb_np[:, 0]
+  pc_data['y'] = comb_xyzrgb_np[:, 1]
+  pc_data['z'] = comb_xyzrgb_np[:, 2]
+  pc_data['r'] = comb_xyzrgb_np[:, 3]
+  pc_data['g'] = comb_xyzrgb_np[:, 4]
+  pc_data['b'] = comb_xyzrgb_np[:, 5]
+
+  metadata = {
+    'version': '0.7',
+    'fields': ['x', 'y', 'z', 'r', 'g', 'b'],
+    'size': [4, 4, 4, 4, 4, 4],
+    'type': ['F', 'F', 'F', 'F', 'F', 'F'],
+    'count': [1, 1, 1, 1, 1, 1],
+    'width': pc_data.shape[0],
+    'height': 1,
+    'points': pc_data.shape[0],
+    'viewpoint': ref_pcd.metadata.get('viewpoint', [0, 0, 0, 1, 0, 0, 0]) if hasattr(ref_pcd, 'metadata') else [0, 0, 0, 1, 0, 0, 0],
+    'data': 'ascii',
+  }
+
+  comb_xyzrgb_pcd = pypcd.PointCloud(metadata, pc_data)
+  return comb_xyzrgb_pcd
+
+
+def create_sphere_mesh( radius,
+                          center,
+                          n_theta=50,
+                          n_phi=50):
+    """
+    Generate a spherical surface mesh as a point cloud.
+    Parameters
+    ----------
+    radius : float
+        Sphere radius.
+    n_theta : int
+        Number of polar samples.
+    n_phi : int
+        Number of azimuthal samples.
+    center : tuple of float
+        Sphere center (x, y, z).
+
+    Returns
+    -------
+    points : ndarray of shape (N, 3)
+        3D Cartesian coordinates of the sphere surface.
+    """
+    theta = np.linspace(0.0, np.pi, n_theta)
+    phi = np.linspace(0.0, 2.0 * np.pi, n_phi)
+    theta, phi = np.meshgrid(theta, phi)
+
+    x = radius * np.sin(theta) * np.cos(phi) + center[0]
+    y = radius * np.sin(theta) * np.sin(phi) + center[1]
+    z = radius * np.cos(theta) + center[2]
+
+    points = np.column_stack((x.ravel(), y.ravel(), z.ravel()))
+    return points
+
+
+def plot_scene_pcd_with_mesh_sphere(scene_pcd, sphere_np, save_dir, filename):
+  """
+  Plot scene point cloud + sphere overlay and save combined PCD (x,y,z,r,g,b).
+  scene_pcd: pypcd.PointCloud
+  sphere_np: Nx3 (xyz) or Nx6 (xyzrgb)
+  save_dir: directory (or file path; directory will be derived)
+  filename: output PCD filename
+  """
+  # Derive output directory
+  out_dir = save_dir
+  if save_dir.endswith('.pcd'):
+    out_dir = os.path.dirname(save_dir)
+  out_dir = out_dir if out_dir else "."
+  ensure_dir(out_dir)
+  pcd_path = os.path.join(out_dir, filename)
+
+  # 2. scatter plot 3D
+  # Convert scene PCD to xyzrgb np
+  x = scene_pcd.pc_data['x']
+  y = scene_pcd.pc_data['y']
+  z = scene_pcd.pc_data['z']
+  xyz = np.vstack((x, y, z)).T
+  if 'rgb' in scene_pcd.pc_data.dtype.names:
+    rgb_float = scene_pcd.pc_data['rgb'].view(np.float32)
+    rgb_uint32 = rgb_float.view(np.uint32)
+    r = np.asarray((rgb_uint32 >> 16) & 255, dtype=np.uint8)
+    g = np.asarray((rgb_uint32 >> 8) & 255, dtype=np.uint8)
+    b = np.asarray(rgb_uint32 & 255, dtype=np.uint8)
+    rgb = np.vstack((r, g, b)).T / 255.0
+  elif all(ch in scene_pcd.pc_data.dtype.names for ch in ('r', 'g', 'b')):
+    r = scene_pcd.pc_data['r']
+    g = scene_pcd.pc_data['g']
+    b = scene_pcd.pc_data['b']
+    rgb = np.vstack((r, g, b)).T
+  else:
+    rgb = np.tile(np.array([[0.5, 0.5, 0.5]]), (xyz.shape[0], 1))
+  scene_xyzrgb = np.hstack((xyz, rgb))
+
+  # 3. wire mesh sphere
+  # 4. save combined as PCD
+  # Normalize sphere input to xyzrgb
+  sphere_np = np.asarray(sphere_np)
+  if sphere_np.size == 0:
+    sphere_xyzrgb = np.zeros((0, 6))
+  elif sphere_np.shape[1] >= 6:
+    sphere_xyzrgb = sphere_np[:, :6]
+  else:
+    default_color = np.array([1.0, 0.4, 0.0])  # orange
+    colors = np.tile(default_color, (sphere_np.shape[0], 1))
+    sphere_xyzrgb = np.hstack((sphere_np[:, :3], colors))
+
+  combined = np.vstack((scene_xyzrgb, sphere_xyzrgb))
+
+  # Save combined PCD (ASCII) with explicit r/g/b fields
+  with open(pcd_path, "w") as f:
+    f.write("# .PCD v0.7 - Point Cloud Data file format\n")
+    f.write("VERSION 0.7\n")
+    f.write("FIELDS x y z r g b\n")
+    f.write("SIZE 4 4 4 4 4 4\n")
+    f.write("TYPE F F F F F F\n")
+    f.write("COUNT 1 1 1 1 1 1\n")
+    f.write("WIDTH %d\n" % combined.shape[0])
+    f.write("HEIGHT 1\n")
+    f.write("VIEWPOINT 0 0 0 1 0 0 0\n")
+    f.write("POINTS %d\n" % combined.shape[0])
+    f.write("DATA ascii\n")
+    for row in combined:
+      f.write("%.6f %.6f %.6f %.6f %.6f %.6f\n" %
+              (row[0], row[1], row[2], row[3], row[4], row[5]))
+
+  # Optional visualization
+  if HAVE_MPL and np is not None:
+    fig = plt.figure(figsize=(8, 6))
+    ax = fig.add_subplot(111, projection='3d')
+    ax.scatter(scene_xyzrgb[:, 0], scene_xyzrgb[:, 1], scene_xyzrgb[:, 2],
+               c=scene_xyzrgb[:, 3:6], s=4, alpha=0.6, label='scene')
+    if sphere_xyzrgb.size:
+      ax.scatter(sphere_xyzrgb[:, 0], sphere_xyzrgb[:, 1], sphere_xyzrgb[:, 2],
+                 c=sphere_xyzrgb[:, 3:6], s=4, alpha=0.4, label='sphere')
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    ax.legend(loc='best')
+    plt.tight_layout()
+    png_path = os.path.join(out_dir, os.path.splitext(filename)[0] + ".png")
+    plt.savefig(png_path, dpi=150)
+    print("Saved scatter plot to %s" % png_path)
+    backend = matplotlib.get_backend().lower()
+    if backend.startswith('agg'):
+      print("Matplotlib backend '%s' is non-interactive; PNG saved only." % backend)
+    else:
+      plt.show(block=True)
+    plt.close(fig)
+
+  print("Saved combined scene + sphere PCD to %s" % pcd_path)
+  return pcd_path
+
+
+
 
 def main():
     # Set random seed if configured
     if RANDOM_SEED is not None:
         random.seed(RANDOM_SEED)
+
+
 
     # Build clamped base waypoints and write summary files
     clamped_wpoints = [clamp_point(pt) for pt in wpoints]
@@ -268,6 +577,19 @@ def main():
     config_dir = os.path.join(session_dir, "config")
     ensure_dir(config_dir)
     print("Session directory: %s" % session_dir)
+
+
+    # plot clamped waypoints, waypoint bound box, reference pcd, and arm reach bound sphere
+    test_scene_pcd_dir = os.path.join(config_dir, "test_scene_reference.pcd")
+    wps_boundbox_np = create_bound_box_np(BOUNDBOX_NPOINTS, X_MIN, X_MAX, Y_MIN, Y_MAX, Z_MIN, Z_MAX)
+
+    ref_pcd = load_pcd(REFERENCE_PCD_PATH)
+    test_scene_pcd = join_np_to_pcd(ref_pcd, wps_boundbox_np)
+    test_scene_pcd = join_np_to_pcd(test_scene_pcd, clamped_wpoints)
+
+    arm_reach_bound_sphere_np = create_sphere_mesh(radius=ARM_REACH_RADIUS, center=ARM_BASE_XYZ)
+
+    plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
 
     write_clamped_summary(config_dir, clamped_records)
     save_pointcloud_txt(config_dir, clamped_wpoints, wp_names)
