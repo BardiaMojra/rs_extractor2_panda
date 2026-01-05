@@ -31,6 +31,7 @@ import itertools
 import pypcd
 import datetime
 import numpy as np
+import pdb
 import test
 try:
     import matplotlib
@@ -71,9 +72,13 @@ Y_MIN, Y_MAX = -0.8, 0.8
 Z_MIN, Z_MAX = 0.0, 1.0
 
 BOUNDBOX_NPOINTS = 20
-ARM_REACH_RADIUS = 0.9  # meters
-ARM_BASE_XYZ = [0.0, 0.7, 0.0]  # approximate left arm base position in world frame
+# ARM_BASE_XYZ = [0.0, 0.7, 0.0]  # approximate left arm base position in world frame
+# ARM_BASE_XYZ = [0.0, 0.0, 0.0]  # approximate left arm base position in world frame
+# ARM_REACH_RADIUS = 0.9  # meters
 
+ARM_BASE_XYZ = [0.024645, 0.219645, 0.118588]  # approximate left arm base position in world frame
+ARM_REACH_RADIUS = 1.3  # meters
+# (0.024645, 0.219645, 0.118588) with rpy = (0, 0, 0.7854) rad
 
 REFERENCE_PCD_PATH = "pcd_crop/dlo_crop_box.pcd"
 
@@ -581,16 +586,27 @@ def main():
 
     # plot clamped waypoints, waypoint bound box, reference pcd, and arm reach bound sphere
     test_scene_pcd_dir = os.path.join(config_dir, "test_scene_reference.pcd")
-    wps_boundbox_np = create_bound_box_np(BOUNDBOX_NPOINTS, X_MIN, X_MAX, Y_MIN, Y_MAX, Z_MIN, Z_MAX)
+    wps_clamped_boundbox_np = create_bound_box_np(BOUNDBOX_NPOINTS, X_MIN, X_MAX, Y_MIN, Y_MAX, Z_MIN, Z_MAX)
+    org_xmin, org_xmax = min([pt[0] for pt in wpoints]), max([pt[0] for pt in wpoints])
+    org_ymin, org_ymax = min([pt[1] for pt in wpoints]), max([pt[1] for pt in wpoints])
+    org_zmin, org_zmax = min([pt[2] for pt in wpoints]), max([pt[2] for pt in wpoints])
+    wps_boundbox_np = create_bound_box_np(BOUNDBOX_NPOINTS, org_xmin, org_xmax, org_ymin, org_ymax, org_zmin, org_zmax)
+
+
 
     ref_pcd = load_pcd(REFERENCE_PCD_PATH)
+    # test_scene_pcd = join_np_to_pcd(ref_pcd, wps_clamped_boundbox_np)
+    # test_scene_pcd = join_np_to_pcd(test_scene_pcd, clamped_wpoints)
+
     test_scene_pcd = join_np_to_pcd(ref_pcd, wps_boundbox_np)
-    test_scene_pcd = join_np_to_pcd(test_scene_pcd, clamped_wpoints)
+    test_scene_pcd = join_np_to_pcd(test_scene_pcd, wpoints)
 
     arm_reach_bound_sphere_np = create_sphere_mesh(radius=ARM_REACH_RADIUS, center=ARM_BASE_XYZ)
 
     plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
 
+
+    pdb.set_trace()
     write_clamped_summary(config_dir, clamped_records)
     save_pointcloud_txt(config_dir, clamped_wpoints, wp_names)
     save_pointcloud_pcd(config_dir, clamped_wpoints, "waypoints_pointcloud.pcd")
