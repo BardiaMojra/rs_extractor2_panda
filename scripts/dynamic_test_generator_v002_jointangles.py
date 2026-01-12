@@ -360,6 +360,22 @@ def save_pointcloud_pcd(config_dir, points, filename):
     return path
 
 
+def sav_pcd_from_xyzrgb(xyzrgb, pcd_out_dir, pcd_fname):
+  if xyzrgb.shape[0] < 1:
+    print("[ln:1167]>Not enough points in the point cloud to save: xyzrgb_lee.shape[0]: %s" % str(xyzrgb.shape[0]))
+    pass
+  else:
+    rgb_lee = xyzrgb[:,3:6]
+    rgb_lee = rgb_lee * 255.0  # Convert to 0-255 range
+    # print("rgb_lee.dtype", rgb_lee.dtype)
+    # rgb_lee = get_rgb_int_comp(rgb_lee)
+    pcd_dlo_fname = os.path.join(pcd_out_dir, pcd_fname)
+    rgb_encoded = pypcd.encode_rgb_for_pcl((rgb_lee).astype(np.uint8))
+    new_data = np.hstack((xyzrgb[:,:3], rgb_encoded[:, np.newaxis])).astype(np.float32)
+    pcd_lee = pypcd.make_xyz_rgb_point_cloud(new_data)
+    pcd_lee.save_pcd(pcd_dlo_fname)
+  return
+
 def save_scatter_plot(config_dir, clamped_list, names):
     if not HAVE_MPL or np is None:
         print("matplotlib or numpy not available; skipping scatter plot.")
@@ -794,12 +810,13 @@ def main():
     plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
 
     write_test_summary(config_dir, sampled_pairs)
-
+    print("Wrote test summary YAML.")
     pdb.set_trace()
 
 
-    save_pointcloud_pcd(config_dir, all_waypoints, "waypoints_pointcloud.pcd")
 
+    save_pointcloud_pcd(config_dir, all_waypoints, "waypoints_pointcloud.pcd")
+    sav_pcd_from_xyzrgb(config_dir, all_waypoints, "waypoints_pointcloud_color.pcd")
     save_scatter_plot(config_dir, all_waypoints, wp_names)
 
     # 4. For each sampled pair, create directory + JSON/YAML config
