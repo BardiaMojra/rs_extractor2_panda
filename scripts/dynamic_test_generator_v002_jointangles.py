@@ -225,9 +225,7 @@ def ensure_dir(path):
 
 def waypoint_to_dict(wp):
   """Normalize waypoint-like input (dict or waypoint_obj) to a plain dict."""
-  if isinstance(wp, dict):
-    wp_norm = _normalize_waypoint_entry(wp)
-  elif isinstance(wp, waypoint_obj):
+  if isinstance(wp, (dict, waypoint_obj, list, tuple)):
     wp_norm = _normalize_waypoint_entry(wp)
   else:
     raise TypeError("Unsupported waypoint type: %r" % type(wp))
@@ -262,18 +260,17 @@ def joint_angles_to_dict(joint_values):
 def write_test_summary(config_dir, test_list):
   ensure_dir(config_dir)
   summary_path = os.path.join(config_dir, "test_summary.yaml")
-
-
   with open(summary_path, "w") as f:
-      f.write("test set summary:\n")
-      for i, test in enumerate(test_list):
-          if isinstance(test, dyn_test_obj):
-            name = test.test_name
-            pair = test.wp_pair
-          else:
-            name = "test_%03d" % i
-            pair = test
-          f.write("  [%03d] %s: %s\n" % (i, name, str(pair)))
+    f.write("test set summary:\n")
+    for i, test in enumerate(test_list):
+      if isinstance(test, dyn_test_obj):
+        name = test.test_name
+        pair = test.wp_pair
+      else:
+        name = "test_%03d" % (i + 1)
+        pair = test
+      f.write("  [%03d] %s: %s\n" % (i+1, name, str(pair)))
+  print("test summary yaml file written to: %s", summary_path)
   return
 
 def write_test_cfg(config_dir, test_list):
@@ -708,8 +705,9 @@ def plot_scene_pcd_with_mesh_sphere(scene_pcd, sphere_np, save_dir, filename):
     f.write("POINTS %d\n" % combined.shape[0])
     f.write("DATA ascii\n")
     packed_rgb = _pack_rgb(combined[:, 3:6])
+    # Write packed rgb float; use scientific notation to preserve bits
     for (xv, yv, zv), rgb_val in zip(combined[:, :3], packed_rgb):
-      f.write("%.6f %.6f %.6f %.8f\n" % (xv, yv, zv, rgb_val))
+      f.write("{:.6f} {:.6f} {:.6f} {:.9e}\n".format(xv, yv, zv, float(rgb_val)))
 
   # Optional visualization
   if HAVE_MPL and np is not None:
@@ -789,11 +787,11 @@ def main():
     all_waypoints = [WAYPOINTS_BY_NAME[name] for name in wp_names]
 
     # plot clamped waypoints, waypoint bound box, reference pcd, and arm reach bound sphere
-    print("all_waypoints shape:", np.array(all_waypoints).shape)
+    # print("all_waypoints shape:", np.array(all_waypoints).shape)
 
     # Shape (N, 3) so downstream scatter/PCD keep correct xyz and default colors
     all_waypoints = np.array([wp["tcp_xyz"] for wp in all_waypoints])
-    pdb.set_trace()
+    # pdb.set_trace()
 
     test_scene_pcd_dir = os.path.join(config_dir, "test_scene_reference.pcd")
     tcp_xmin, tcp_xmax = all_waypoints[:,0].min(), all_waypoints[:,0].max()
@@ -811,12 +809,16 @@ def main():
 
     write_test_summary(config_dir, sampled_pairs)
     print("Wrote test summary YAML.")
-    pdb.set_trace()
 
+    # print("Entering pdb...")
+    # print("all_waypoints:" + str(all_waypoints))
+    # pdb.set_trace()
 
+    all_waypoints_xyzrgb = np.hstack((all_waypoints, np.tile(np.array([[0.6, 0.6, 0.6]]), (all_waypoints.shape[0], 1))))
+    save_pointcloud_pcd(config_dir, all_waypoints_xyzrgb, "waypoints_pointcloud.pcd")
+    # sav_pcd_from_xyzrgb(all_waypoints_xyzrgb, config_dir, "waypoints_pointcloud_color.pcd")
+    # save_pointcloud_pcd(config_dir, all_waypoints, "waypoints_color_pointcloud.pcd")
 
-    save_pointcloud_pcd(config_dir, all_waypoints, "waypoints_pointcloud.pcd")
-    sav_pcd_from_xyzrgb(config_dir, all_waypoints, "waypoints_pointcloud_color.pcd")
     save_scatter_plot(config_dir, all_waypoints, wp_names)
 
     # 4. For each sampled pair, create directory + JSON/YAML config
@@ -825,7 +827,7 @@ def main():
       test_dir = os.path.join(session_dir, test_name)
       ensure_dir(test_dir)
 
-      config_path = os.path.join(test_dir, "%s_config.json" % test_name)
+      # config_path = os.path.join(test_dir, "%s_config.json" % test_name)
       config_yaml_path = os.path.join(test_dir, "%s_config.yaml" % test_name)
 
       wp1_name, wp2_name = pair
@@ -839,7 +841,7 @@ def main():
 
       config_data = {
           "test_name": test_name,
-          "wp_pair":" %s, %s" % (wp1_name, wp2_name),
+          "wp_pair":"(%s, %s)" % (wp1_name, wp2_name),
           "waypoint_loop": WAYPOINT_LOOP,
           "testrun_loop": TESTRUN_LOOP,
           "init_pose": wp_init_dict,
@@ -850,7 +852,7 @@ def main():
       with open(config_yaml_path, "w") as f:
         yaml.safe_dump(config_data, f, default_flow_style=False)
 
-      print("Created %s and %s" % (config_path, config_yaml_path))
+      print("Created: %s" % (config_yaml_path))
 
     print("Done. Generated %d test configurations." % NUM_TESTS)
 
