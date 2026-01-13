@@ -54,7 +54,7 @@ and repeatable playback.
 # ---------------------------------------------------------------------------
 
 ARM = 'left'
-SESSION_NAME = "dataset_session_001" + datetime.datetime.now().strftime("_%Y%m%d")
+SESSION_NAME = "dataset_session_001" # + datetime.datetime.now().strftime("_%Y%m%d")
 BASE_ROOT = "/home/smerx/bags"
 POSE_FRAME = "base"
 IKBIRRT_PLANNER_ID = "IKBiRRT"

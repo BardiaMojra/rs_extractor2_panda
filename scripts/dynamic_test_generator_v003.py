@@ -47,7 +47,7 @@ except ImportError:
 
 NUM_TESTS = 5 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
-SESSION_NAME = "dataset_session_001_jointangles_" + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
+SESSION_NAME = "dataset_session_001" #_jointangles_" + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions
 
 WAYPOINT_LOOP = 5
