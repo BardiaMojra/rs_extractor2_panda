@@ -35,9 +35,12 @@ DESCRIPTION = """ """
 # CONFIG
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-# TESTSET_DIR = "/home/smerx/bags/dataset_session_001/"
-
+TESTSET_DIR = "/home/smerx/bags/dataset_session_001/"
+TEST_NAME = "test_001"
 # MOV_EE_WPS_ACTIVE_PY = "/home/smerx/ros_ws/src/rs_extractor2/scripts/mov_ee_wps_v14.py"
+
+# TESTSET_DIR = None
+# TEST_NAME = None
 
 # ---------------------------------------------------------------------------
 # HELPERS
@@ -58,8 +61,52 @@ class Test_Config:
       sys.stderr.write("[ln:0080]>Test directory not found: %s\n" % self.test_dir)
       sys.exit(1)
     print("[ln:0083]>Loaded test: %s" % self.test_name)
+    self.test_cfg_yaml_path = os.path.join(self.test_dir, self.test_name + "_config.yaml")
+    self.test_cfg = self.load_yaml_obj(self.test_cfg_yaml_path)
+
+    print("[ln:0090]>Loaded test config from: %s" % self.test_cfg_yaml_path)
+    pdb.set_trace()
+
+  def load_yaml_obj(self, yaml_path):
+    with open(yaml_path, 'r') as yaml_file:
+      test_obj = yaml.safe_load(yaml_file)
+    self.init_pose = test_obj['init_pose']
+    self.testrun_loop = test_obj['testrun_loop']
+    self.test_name = test_obj['test_name']
+    self.wp_pair = test_obj['wp_pair']
+    self.wp1 = test_obj['wp1']
+    self.wp2 = test_obj['wp2']
+    self.waypoint_loop = test_obj['waypoint_loop']
+    return test_obj
 
   def run_test(self):
+
+    # init arm and ros node
+
+    # prompt user: the arm will move to init pose and config. Proceed? (y/n)
+    # if no, exit
+
+    # move arm to init pose and config (blocking), use joint angles
+
+    # prompt user:
+    #  - test info: test name, testrun loop count, waypoint loop count, wp_pair, wp1.wp_name, wp2.wp_name
+    #  - ros baxter joint trajectory record command with proper output path and filename
+    #  - ros bag record command with proper output path and filename
+    # proceed with test run? (y/n)
+    # if no, exit
+    # test_name: XXX| test_run_loop: N | waypoint_loop: M | wp_pair: P |
+      # start ros bag record command (non-blocking)
+      # start joint trajectory record command (non-blocking)
+      # ready to run test. Press Enter to continue...
+      # run test: loop
+        # move to wp1 (blocking)
+        # move to wp2 (blocking)
+      # end loop
+
+    # prompt user press Enter to continue with test run
+
+
+
 
     return
 
@@ -73,9 +120,9 @@ class Test_Config:
 def main():
   # input:
   parser = argparse.ArgumentParser(description=DESCRIPTION)
-  parser.add_argument("--testsession_dir", default=None, \
+  parser.add_argument("--testsession_dir", default=TESTSET_DIR, \
     help="Test session directory (e.g., /home/smerx/bags/dataset_session_001/")
-  parser.add_argument("--test_name", default=None, \
+  parser.add_argument("--test_name", default=TEST_NAME, \
     help="Specific test name to run, e.g., test_001. If not provided, exit.")
   args = parser.parse_args()
   if args.testsession_dir is None:
