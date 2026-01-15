@@ -71,6 +71,27 @@ node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
 
 
+# wpoint_labels = ["wp_number", "wp_name", "tcp_pose_x", "tcp_pose_y", "tcp_pose_z", "tcp_ort_x", "tcp_ort_y", "tcp_ort_z", "tcp_ort_w",
+#                            "ja_left_e0", "ja_left_e1", "ja_left_s0", "ja_left_s1", "ja_left_w0", "ja_left_w1", "ja_left_w2"]
+
+# # wp_labels_en
+# wp_number_en = 0
+# wp_name_en = 1
+# tcp_pose_x_en = 2
+# tcp_pose_y_en = 3
+# tcp_pose_z_en = 4
+# tcp_ort_x_en = 5
+# tcp_ort_y_en = 6
+# tcp_ort_z_en = 7
+# tcp_ort_w_en = 8
+# ja_left_e0_en = 9
+# ja_left_e1_en = 10
+# ja_left_s0_en = 11
+# ja_left_s1_en = 12
+# ja_left_w0_en = 13
+# ja_left_w1_en = 14
+# ja_left_w2_end = 15
+
 # MOV_EE_WPS_ACTIVE_PY = "/home/smerx/ros_ws/src/rs_extractor2/scripts/mov_ee_wps_v14.py"
 
 # TESTSET_DIR = None
@@ -81,6 +102,22 @@ script_name = os.path.basename(__file__)
 # ---------------------------------------------------------------------------
 
 
+
+class waypoint_obj:
+  def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
+    self.wp_number = int(wp_number)
+    self.wp_name = wp_name
+    self.startend = startend # "start" or "end"
+    self.tcp_xyz = tcp_xyz
+    self.tcp_xyzw = tcp_xyzw
+    self.joint_angles = joint_angles
+    self.jointangle_labels = jointangle_labels
+    self.wp_xyzxyzwja6d = tcp_xyz + tcp_xyzw + joint_angles
+
+    print("Created waypoint_obj: %s" % self.wp_name)
+    print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
+    # pdb.set_trace()
+
 # ----------------------------------------------------- waypoint manager class
 class waypoint_manipulation_manager(object): # waypoint manager
   def __init__(self):
@@ -88,12 +125,12 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._speed = mov_speed
     self._accuracy = accuracy
     self.waypoints = list()
-    self._x_min = x_min # boundaries (m meters)
-    self._x_max = x_max
-    self._y_min = y_min
-    self._y_max = y_max
-    self._z_min = z_min
-    self._z_max = z_max
+    # self._x_min = x_min # boundaries (m meters)
+    # self._x_max = x_max
+    # self._y_min = y_min
+    # self._y_max = y_max
+    # self._z_min = z_min
+    # self._z_max = z_max
 
     # ------------- Create baxter_interface limb instance
     self._arm = limb
@@ -116,15 +153,17 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-  def load_init_pose_fromVar(self):
-    xyz = np.array(init_pose_xyz)
+  def load_init_pose_fromVar(self, init_pose):
+    xyz = np.array(init_pose.wp_xyzxyzja6d)
     xyz = xyz.reshape(1,-1)
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+    xyzw =  # np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
     xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+    print("load_waypoints(): xyz: %s:" % xyz )
+    print("load_waypoints(): xyzw: %s:" % xyzw )
+    print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
     self.waypoints = xyzxyzw.transpose()
+
+    pdb.set_trace()
     return self.waypoints
 
   def parse_waypoints(self, waypoints_input):

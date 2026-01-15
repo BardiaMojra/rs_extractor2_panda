@@ -162,7 +162,7 @@ class waypoint_obj:
     self.wp_xyzxyzwja6d = tcp_xyz + tcp_xyzw + joint_angles
 
     print("Created waypoint_obj: %s" % self.wp_name)
-    print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d)    )
+    print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
     # pdb.set_trace()
 
 class dyn_test_obj:
