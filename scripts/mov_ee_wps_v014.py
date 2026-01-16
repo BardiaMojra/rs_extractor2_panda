@@ -161,86 +161,86 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-  def load_init_pose_fromVar(self, init_pose):
-    xyz = np.array(init_pose.wp_xyzxyzja6d)
-    xyz = xyz.reshape(1,-1)
-    xyzw =  # np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    print("load_waypoints(): xyz: %s:" % xyz )
-    print("load_waypoints(): xyzw: %s:" % xyzw )
-    print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    self.waypoints = xyzxyzw.transpose()
+  # def load_init_pose_fromVar(self, init_pose):
+  #   xyz = np.array(init_pose.wp_xyzxyzja6d)
+  #   xyz = xyz.reshape(1,-1)
+  #   # xyzw =  # np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+  #   xyzxyzw = np.hstack((xyz, xyzw))
+  #   print("load_waypoints(): xyz: %s:" % xyz )
+  #   print("load_waypoints(): xyzw: %s:" % xyzw )
+  #   print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+  #   self.waypoints = xyzxyzw.transpose()
 
-    pdb.set_trace()
-    return self.waypoints
+  #   pdb.set_trace()
+  #   return self.waypoints
 
-  def parse_waypoints(self, waypoints_input):
-    # Try parsing JSON string
-    try:
-      wps = json.loads(waypoints_input)
-      return np.array(wps)
-    except:
-      # Otherwise, assume it's a file path
-      try:
-        wps = np.loadtxt(waypoints_input, delimiter=",")
-        return np.array(wps)
-      except Exception as e:
-        print("ERROR: Cannot parse waypoints input: %s" % e)
-        sys.exit(1)
+  # def parse_waypoints(self, waypoints_input):
+  #   # Try parsing JSON string
+  #   try:
+  #     wps = json.loads(waypoints_input)
+  #     return np.array(wps)
+  #   except:
+  #     # Otherwise, assume it's a file path
+  #     try:
+  #       wps = np.loadtxt(waypoints_input, delimiter=",")
+  #       return np.array(wps)
+  #     except Exception as e:
+  #       print("ERROR: Cannot parse waypoints input: %s" % e)
+  #       sys.exit(1)
 
-  def load_waypoints_var(self, test_waypoints, loop_lim):
-    xyz = np.array(test_waypoints)
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    # pdb.set_trace()
-    wps = xyzxyzw.copy()
-    for i in range(loop_lim-1):
-      wps = np.vstack((wps, xyzxyzw))
-    self.waypoints = wps
-    print("mov_ee_wps[ln:0175]: loaded waypoints: %s:" % self.waypoints )
-    return self.waypoints
+  # def load_waypoints_var(self, test_waypoints, loop_lim):
+  #   xyz = np.array(test_waypoints)
+  #   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+  #   xyzxyzw = np.hstack((xyz, xyzw))
+  #   # print("load_waypoints(): xyz: %s:" % xyz )
+  #   # print("load_waypoints(): xyzw: %s:" % xyzw )
+  #   print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+  #   # pdb.set_trace()
+  #   wps = xyzxyzw.copy()
+  #   for i in range(loop_lim-1):
+  #     wps = np.vstack((wps, xyzxyzw))
+  #   self.waypoints = wps
+  #   print("mov_ee_wps[ln:0175]: loaded waypoints: %s:" % self.waypoints )
+  #   return self.waypoints
 
-  def load_init_pose_fromFile(self):
-    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    # pdb.set_trace()
-    self.waypoints = xyzxyzw[0,:]
-    return self.waypoints
+  # def load_init_pose_fromFile(self):
+  #   xyz = np.loadtxt(waypoints_npfile, delimiter=",")
+  #   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+  #   xyzxyzw = np.hstack((xyz, xyzw))
+  #   # print("load_waypoints(): xyz: %s:" % xyz )
+  #   # print("load_waypoints(): xyzw: %s:" % xyzw )
+  #   # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+  #   # pdb.set_trace()
+  #   self.waypoints = xyzxyzw[0,:]
+  #   return self.waypoints
 
-  def load_waypoints(self):
-    xyz = np.loadtxt(waypoints_npfile, delimiter=",")
-    xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-    xyzxyzw = np.hstack((xyz, xyzw))
-    # print("load_waypoints(): xyz: %s:" % xyz )
-    # print("load_waypoints(): xyzw: %s:" % xyzw )
-    # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-    # pdb.set_trace()
-    self.waypoints = xyzxyzw
-    return self.waypoints
+  # def load_waypoints(self):
+  #   xyz = np.loadtxt(waypoints_npfile, delimiter=",")
+  #   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
+  #   xyzxyzw = np.hstack((xyz, xyzw))
+  #   # print("load_waypoints(): xyz: %s:" % xyz )
+  #   # print("load_waypoints(): xyzw: %s:" % xyzw )
+  #   # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
+  #   # pdb.set_trace()
+  #   self.waypoints = xyzxyzw
+  #   return self.waypoints
 
-  def gen_waypoints(self):
-    Xs = list()
-    Ys = list()
-    Zs = list()
-    for i in range(waypoints_num):
-      # ------------------------------  cartesian constraint
-      x = np.random.uniform(x_min, x_max)
-      y = np.random.uniform(y_min, y_max)
-      z = np.random.uniform(z_min, z_max)
-      Xs.append(x)
-      Ys.append(y)
-      Zs.append(z)
-    xyz = np.vstack((Xs,Ys,Zs)).transpose()
-    self.waypoints = xyz
-    # df = pd.DataFrame(df, columns=(['x','y','z']))
-    return self.waypoints
+  # def gen_waypoints(self):
+  #   Xs = list()
+  #   Ys = list()
+  #   Zs = list()
+  #   for i in range(waypoints_num):
+  #     # ------------------------------  cartesian constraint
+  #     x = np.random.uniform(x_min, x_max)
+  #     y = np.random.uniform(y_min, y_max)
+  #     z = np.random.uniform(z_min, z_max)
+  #     Xs.append(x)
+  #     Ys.append(y)
+  #     Zs.append(z)
+  #   xyz = np.vstack((Xs,Ys,Zs)).transpose()
+  #   self.waypoints = xyz
+  #   # df = pd.DataFrame(df, columns=(['x','y','z']))
+  #   return self.waypoints
     # end of gen_waypoints()
 
 
@@ -354,32 +354,32 @@ class waypoint_manipulation_manager(object): # waypoint manager
           self._rs.disable()
       return True
 
-def parse_waypoints():
-  if len(sys.argv) < 2:
-    print("[ERROR] No waypoints provided.")
-    print("Usage: rosrun rs_extractor2 mov_ee_wps.py '[[x1,y1,z1],[x2,y2,z2]]'")
-    sys.exit(1)
+# def parse_waypoints():
+#   if len(sys.argv) < 2:
+#     print("[ERROR] No waypoints provided.")
+#     print("Usage: rosrun rs_extractor2 mov_ee_wps.py '[[x1,y1,z1],[x2,y2,z2]]'")
+#     sys.exit(1)
 
-  arg_str = sys.argv[1]
+#   arg_str = sys.argv[1]
 
-  # Try JSON first, fallback to literal_eval
-  try:
-    waypoints = json.loads(arg_str)
-  except Exception:
-    try:
-      waypoints = ast.literal_eval(arg_str)
-    except Exception as e:
-      print("[ERROR] Failed to parse waypoints: %s" % e)
-      print("Received string: %s" % arg_str)
-      sys.exit(1)
+#   # Try JSON first, fallback to literal_eval
+#   try:
+#     waypoints = json.loads(arg_str)
+#   except Exception:
+#     try:
+#       waypoints = ast.literal_eval(arg_str)
+#     except Exception as e:
+#       print("[ERROR] Failed to parse waypoints: %s" % e)
+#       print("Received string: %s" % arg_str)
+#       sys.exit(1)
 
-  # Validate structure
-  if not isinstance(waypoints, list) or not all(isinstance(w, list) for w in waypoints):
-    print("[ERROR] Invalid waypoint format. Expected [[x,y,z], [x,y,z], ...]")
-    sys.exit(1)
+#   # Validate structure
+#   if not isinstance(waypoints, list) or not all(isinstance(w, list) for w in waypoints):
+#     print("[ERROR] Invalid waypoint format. Expected [[x,y,z], [x,y,z], ...]")
+#     sys.exit(1)
 
-  print("[INFO] Parsed waypoints: %s" % waypoints)
-  return waypoints
+#   print("[INFO] Parsed waypoints: %s" % waypoints)
+#   return waypoints
 
 # ----------------------------------------------------- test config class
 class Test_Config:
