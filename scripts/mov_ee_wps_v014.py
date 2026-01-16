@@ -101,7 +101,15 @@ script_name = os.path.basename(__file__)
 # HELPERS
 # ---------------------------------------------------------------------------
 
-
+jointangle_labels = [
+    'left_e0',
+    'left_e1',
+    'left_s0',
+    'left_s1',
+    'left_w0',
+    'left_w1',
+    'left_w2'
+]
 
 class waypoint_obj:
   def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):

@@ -190,7 +190,7 @@ def _normalize_waypoint_entry(entry):
         "tcp_xyzw": [float(v) for v in entry.tcp_xyzw],
         "joint_angles": [float(v) for v in entry.joint_angles],
         "jointangle_labels": list(entry.jointangle_labels),
-        "wp_xyzxyzwja6d": [float(v) for v in entry.tcp_xyz] + [float(v) for v in entry.tcp_xyzw] + [float(v) for v in entry.joint_angles]
+        "wp_xyzxyzwja6d": [float(v) for v in entry.wp_xyzxyzwja6d]
     }
   if isinstance(entry, dict):
     return {
@@ -200,10 +200,10 @@ def _normalize_waypoint_entry(entry):
         "tcp_xyzw": [float(v) for v in entry["tcp_xyzw"]],
         "joint_angles": [float(v) for v in entry["joint_angles"]],
         "jointangle_labels": list(entry.get("jointangle_labels", jointangle_labels)),
-        "wp_xyzxyzwja6d": [float(v) for v in entry["tcp_xyz"]] + [float(v) for v in entry["tcp_xyzw"]] + [float(v) for v in entry["joint_angles"]]
+        "wp_xyzxyzwja6d": [float(v) for v in entry["wp_xyzxyzwja6d"]],
     }
   if not isinstance(entry, (list, tuple)) or len(entry) < 8:
-    raise ValueError("Waypoint entry must include name, pose, and joint angles")
+    raise ValueError("Waypoint entry must include name, pose, and joint angles, and wp_xyzxyzwja6d")
   # pdb.set_trace()
   return {
       "wp_number": int(entry[0]),
