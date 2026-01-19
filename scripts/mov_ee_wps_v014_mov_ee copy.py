@@ -433,20 +433,22 @@ class Test_Config:
       raise ValueError("Waypoint entry must contain at least 3 values for xyz: %r" % (wp_entry,))
     return arr[:3]
 
-  def build_wp_stack_np(self, wp1, wp2, init_pose, waypoint_loop):
+  def build_wp_stack_ls(self, wp1, wp2, init_pose, waypoint_loop):
+
+    pdb.set_trace()
     # Stack waypoints for the given number of loops
     stacked_wps = []
     wp_str = ""
-    stacked_wps.append(init_pose.wp_xyzxyzwja6d)  # add init pose at start
+    stacked_wps.append(init_pose)  # add init pose at start
     wp_str += "(init_pose),\n"
     for i in range(waypoint_loop):
-      stacked_wps.append(wp1.wp_xyzxyzwja6d)
-      wp_str += "(%s),\n" % wp1.wp_name
-      stacked_wps.append(wp2.wp_xyzxyzwja6d)
-      wp_str += "(%s),\n" % wp2.wp_name
-    stacked_wps.append(init_pose.wp_xyzxyzwja6d)  # add init pose at start
+      stacked_wps.append(wp1)
+      wp_str += "(%s),\n" % wp1.get("wp_name")
+      stacked_wps.append(wp2)
+      wp_str += "(%s),\n" % wp2.get("wp_name")
+    stacked_wps.append(init_pose)  # add init pose at start
     wp_str += "(init_pose)\n"
-    return np.vstack(stacked_wps), wp_str
+    return stacked_wps, wp_str
 
 
   def gen_tcp_trajectory(self, waypoints, waypoint_loop, traj_increment_m):
@@ -484,7 +486,9 @@ class Test_Config:
   def mov_to_init_pose(self, manipulator, init_pose):
     # to do: move to init point via joint angles
     rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
-
+    print("init_pose.joint_angles: %s" % str(init_pose.joint_angles))
+    pdb.set_trace()
+    # init_joint_angles = init_pose.joint_angles
     curr_pose = manipulator._limb.endpoint_pose()
     manipulator._limb.set_joint_position_speed(mov_speed)
     manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, init_pose.joint_angles)), timeout=20.0,
@@ -508,29 +512,32 @@ class Test_Config:
   def run_test(self):
     # waypoints = [self.wp1, self.wp2]
 
-    stk_wps, stk_wp_str = self.build_wp_stack_np(self.wp1, self.wp2, self.init_pose, self.waypoint_loop)
-    print("stk_wps.shape: %s" % str(stk_wps.shape))
+    stk_wps, stk_wp_str = self.build_wp_stack_ls(self.wp1, self.wp2, self.init_pose, self.waypoint_loop)
+    print("stk_wp_str: %s" % (stk_wp_str))
+    print("stk_wp.len: %s" % (str(len(stk_wps))))
 
-    pdb.set_trace()
+    # pdb.set_trace()
 
     # test_wp_string = self.get_test_waypoints_string(self.wp1, self.wp2, self.waypoint_loop)
 
     # tcp_traj = self.gen_tcp_trajectory(waypoints, self.waypoint_loop, self.traj_increment_m)
     # init arm and ros node
+    rospy.init_node(node_name, anonymous=True)
     rospy.loginfo("[%s]:Parsed waypoints: \n%s" % (script_name, stk_wp_str))
     rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
-    rospy.init_node(node_name, anonymous=True)
 
+    rospy.loginfo("[%s]: Node initialized successfully." % script_name)
 
     # move to init pose via joint angles
     manipulator = waypoint_manipulation_manager()
 
     # print test info
-    print("test_name: %s" % self.test_name)
-    print("testrun_loop: %d" % self.testrun_loop)
-    print("waypoint_loop: %d" % self.waypoint_loop)
-    print("wp_pair: %s" % self.wp_pair)
-    print("waypoints:\n%s" % stk_wp_str)
+    rospy.loginfo("test info:" )
+    rospy.loginfo("    test_name: %s" % self.test_name)
+    rospy.loginfo("    testrun_loop: %d" % self.testrun_loop)
+    rospy.loginfo("    waypoint_loop: %d" % self.waypoint_loop)
+    rospy.loginfo("    wp_pair: %s" % self.wp_pair)
+    rospy.loginfo("    waypoints:\n%s" % stk_wp_str)
 
     # prompt user to proceed with moving to init pose, press enter to continue, or ctrl-c to exit
     input("[init_pose]> Press Enter to continue with moving to init pose...")
@@ -580,15 +587,16 @@ class Test_Config:
     print("Test complete. Exiting...")
     pdb.set_trace()
 
-    self.mov_ee_stack(manipulator, stk_wps)
+    # self.mov_ee_stack(manipulator, stk_wps)
 
-    manipulator.load_waypoints_var(waypoints, loop_lim)
-    manipulator.exec_all_wps(manipulator.waypoints)
-    rospy.loginfo("[%s]: Node initialized successfully." % script_name)
+    # manipulator.load_waypoints_var(waypoints, loop_lim)
+    # manipulator.exec_all_wps(manipulator.waypoints)
     # Register clean shutdown
     manipulator.clean_shutdown()
     rospy.on_shutdown(manipulator.clean_shutdown)
+    rospy.loginfo("End of test: %s" % self.test_name)
 
+    rospy.loginfo("[%s]:Shutting down node." % (script_name))
 
 
     # waypoints = parse_waypoints()

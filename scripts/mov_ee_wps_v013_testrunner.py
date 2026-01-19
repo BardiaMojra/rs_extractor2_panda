@@ -4,15 +4,11 @@ Baxter waypoint runner with DLS (MoveIt compute_ik) IK or IKBiRRT motion plannin
 and repeatable playback.
 
 Usage:
-  rosrun rs_extractor2 mov_ee_wps_v012.py test_001 [--planner {dls,ikbirrt}]
+  rosrun rs_extractor2 mov_ee_wps_v013.py
+  --testsession_dir", default=TESTSET_DIR, \
+    help="Test session directory (e.g., /home/smerx/bags/dataset_session_001/
+  --test_name test_001 (optional, if not provided, run all tests in session)
 
-Looks for config at:
-  <BASE_ROOT>/<SESSION_NAME>/<test_name>/<test_name>_config.json
-Config format matches v009 (init_pose, test_name, testrun_loop, waypoint_loop, waypoints).
-Computes IK once using MoveIt DLS (fallback to Baxter IK) or plans a MoveIt
-trajectory with the IKBiRRT planner, saves the trajectory, and replays the same
-motion for each testrun_loop without redoing planning.
-Logs to both terminal and a per-run log file in the run directory.
 """
 
 from __future__ import print_function
