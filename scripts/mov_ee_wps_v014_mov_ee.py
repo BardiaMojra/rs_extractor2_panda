@@ -117,6 +117,20 @@ jointangle_labels = [
     'left_w2'
 ]
 
+BLACK   = "\033[30m"
+RED     = "\033[31m"
+GREEN   = "\033[32m"
+YELLOW  = "\033[33m"
+BLUE    = "\033[34m"
+MAGENTA = "\033[35m"
+CYAN    = "\033[36m"
+WHITE   = "\033[37m"
+
+RESET   = "\033[0m"
+BOLD    = "\033[1m"
+
+#print BOLD + GREEN + "Success!" + RESET
+
 class waypoint_obj:
   def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
     self.wp_number = int(wp_number)
@@ -457,54 +471,44 @@ class Test_Config:
     return stacked_wps, wp_str
 
 
-  def gen_tcp_trajectory(self, waypoints, waypoint_loop, traj_increment_m):
-    # Generate TCP trajectory from waypoints
-    tcp_traj = []
-    for i in range(waypoint_loop):
-      for wp in waypoints:
-        tcp_traj.append(self._extract_xyz(wp))
+  # def gen_tcp_trajectory(self, waypoints, waypoint_loop, traj_increment_m):
+  #   # Generate TCP trajectory from waypoints
+  #   tcp_traj = []
+  #   for i in range(waypoint_loop):
+  #     for wp in waypoints:
+  #       tcp_traj.append(self._extract_xyz(wp))
 
-    # interpolate between waypoints with given increment
-    interp_traj = []
-    for i in range(len(tcp_traj)-1):
-      start_wp = tcp_traj[i]
-      end_wp = tcp_traj[i+1]
-      vec = end_wp - start_wp
-      dist = np.linalg.norm(vec)
-      num_steps = int(np.ceil(dist / traj_increment_m))
-      if num_steps < 1:
-        num_steps = 1
-      for step in range(num_steps):
-        alpha = float(step) / float(num_steps)
-        interp_wp = start_wp + alpha * vec
-        interp_traj.append(interp_wp)
-    # add final waypoint
-    if len(tcp_traj) > 0:
-      interp_traj.append(tcp_traj[-1])
-    tcp_traj = interp_traj
-    tcp_traj = np.vstack(tcp_traj)
-    tcp_traj = add_color_to_traj(tcp_traj)
-    plot3d_tcp_traj(tcp_traj)
+  #   # interpolate between waypoints with given increment
+  #   interp_traj = []
+  #   for i in range(len(tcp_traj)-1):
+  #     start_wp = tcp_traj[i]
+  #     end_wp = tcp_traj[i+1]
+  #     vec = end_wp - start_wp
+  #     dist = np.linalg.norm(vec)
+  #     num_steps = int(np.ceil(dist / traj_increment_m))
+  #     if num_steps < 1:
+  #       num_steps = 1
+  #     for step in range(num_steps):
+  #       alpha = float(step) / float(num_steps)
+  #       interp_wp = start_wp + alpha * vec
+  #       interp_traj.append(interp_wp)
+  #   # add final waypoint
+  #   if len(tcp_traj) > 0:
+  #     interp_traj.append(tcp_traj[-1])
+  #   tcp_traj = interp_traj
+  #   tcp_traj = np.vstack(tcp_traj)
+  #   tcp_traj = add_color_to_traj(tcp_traj)
+  #   plot3d_tcp_traj(tcp_traj)
 
-    pdb.set_trace()
-    return tcp_traj
+  #   pdb.set_trace()
+  #   return tcp_traj
 
   def mov_to_init_pose(self, manipulator, init_pose):
-    # to do: move to init point via joint angles
-
-
-    rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
-
-    pdb.set_trace()
-
-    print("init_pose.joint_angles: %s" % str(init_pose.joint_angles))
-    pdb.set_trace()
-    # init_joint_angles = init_pose.joint_angles
-    curr_pose = manipulator._limb.endpoint_pose()
+    # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
+    print("[0497]:Moving to init pose..." )
     manipulator._limb.set_joint_position_speed(mov_speed)
-    manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, init_pose.joint_angles)), timeout=20.0,
+    manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, init_pose.get("joint_angles"))), timeout=20.0,
                                           threshold=accuracy)
-    # manipulator.exec_wp(init_pose)
     rospy.loginfo("[%s]:Reached init pose." % (script_name))
     return
 
@@ -513,24 +517,17 @@ class Test_Config:
   def mov_ee_stack(self, manipulator, stk_wps):
     # move end effector through stacked waypoints
     rospy.loginfo("[%s]:Moving end effector through stacked waypoints..." % (script_name))
+    rospy.loginfo("[0526]:Moving end effector through stacked waypoints...")
     for wp in stk_wps:
+      wp_ja = wp.get("joint_angles")
       manipulator._limb.set_joint_position_speed(mov_speed)
-      manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp)), timeout=20.0,
+      manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
                                             threshold=accuracy)
     rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
     return
 
   def run_test(self):
-    # waypoints = [self.wp1, self.wp2]
-
     stk_wps, stk_wp_str = self.build_wp_stack_ls(self.wp1, self.wp2, self.init_pose, self.waypoint_loop)
-    # print("stk_wp_str: %s" % (stk_wp_str))
-
-    # pdb.set_trace()
-
-    # test_wp_string = self.get_test_waypoints_string(self.wp1, self.wp2, self.waypoint_loop)
-
-    # tcp_traj = self.gen_tcp_trajectory(waypoints, self.waypoint_loop, self.traj_increment_m)
     # init arm and ros node
     rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
     rospy.init_node(node_name, anonymous=True)
@@ -555,98 +552,43 @@ class Test_Config:
 
 
 
-    str_in = input("[init_pose]> Press Enter to continue with moving to init pose or Ctrl+c to exit...")
-
-    # print("input: %s" % str_in)
-
-    pdb.set_trace()
+    str_in = input(GREEN+"[init_pose]> Press Enter to continue with moving to init pose or Ctrl+c to exit...\n\n"+RESET)
+    #print(str_in)
 
     # mov to init pose
-    reached_init = self.mov_to_init_pose(manipulator, self.init_pose)
-
-
-    pdb.set_trace()
-
-
-    if reached_init != 0:
-      print("ERROR: Failed to reach init pose. Exiting...")
-      sys.exit(1)
-    else:
-      print("Reached init pose successfully.")
-      print("[start test runs]> press enter to continue with test runs...")
-      input()
-
-
+    self.mov_to_init_pose(manipulator, self.init_pose)
 
     for i in range(self.testrun_loop):
-      print("=== Starting test run loop #%d/%d ===" % (i+1, self.testrun_loop))
-
+      print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
+        GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
 
       # prompt user to proceed with test run, press enter to continue, or ctrl-c to exit
-      input("[test_run %2d:%2d]> Press Enter to continue with test run loop..." % (i+1, self.testrun_loop))
-
-
-
+      input("%s[%stest_run %2d:%2d%s]> Press Enter to continue with test run loop... \n\n%s" % (
+        GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
 
       # print joint angle record command and ros bag record command with proper output path and filename
       traj_record_cmd = "rosrun baxter_tools joint_trajectory_recorder.py --lim b %s --output %s" % (limb, os.path.join(self.test_dir, "%s_%s_traj_record.csv" % (self.test_name, limb)))
       rosbag_record_cmd = "rosbag record -O %s /robot/joint_states /robot/limb/%s/joint_command" % (os.path.join(self.test_dir, "%s_%s.bag" % (self.test_name, limb)), limb)
       print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
       print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
-      input("Press Enter to continue with test run or press ctrl+c to exit...")
-
+      input(GREEN+"[0608]>Press Enter to continue with test run or press ctrl+c to exit...\n\n"+RESET)
 
       self.mov_ee_stack(manipulator, stk_wps)
 
-      print("=== Completed test run loop #%d/%d ===" % (i+1, self.testrun_loop))
+      print("%s=== Completed test run loop #%d/%d ===\n%s" % (
+        GREEN, i + 1, self.testrun_loop, RESET))
       rospy.sleep(self.post_mv_stk_sleep_secs)
 
 
     print("=== Completed all %d test run loops ===" % self.testrun_loop)
     print("Test completed: %s" % self.test_name)
     print("Test complete. Exiting...")
-    pdb.set_trace()
-
-    # self.mov_ee_stack(manipulator, stk_wps)
-
-    # manipulator.load_waypoints_var(waypoints, loop_lim)
-    # manipulator.exec_all_wps(manipulator.waypoints)
-    # Register clean shutdown
+    # pdb.set_trace()
     manipulator.clean_shutdown()
     rospy.on_shutdown(manipulator.clean_shutdown)
     rospy.loginfo("End of test: %s" % self.test_name)
 
     rospy.loginfo("[%s]:Shutting down node." % (script_name))
-
-
-    # waypoints = parse_waypoints()
-
-    # prompt user: the arm will move to init pose and config. Proceed? (y/n)
-    # if no, exit
-
-    # move arm to init pose and config (blocking), use joint angles
-
-    # prompt user:
-    #  - test info: test name, testrun loop count, waypoint loop count, wp_pair, wp1.wp_name, wp2.wp_name
-    #  - ros baxter joint trajectory record command with proper output path and filename
-    #  - ros bag record command with proper output path and filename
-    # proceed with test run? (y/n)
-    # if no, exit
-    # test_name: XXX| test_run_loop: N | waypoint_loop: M | wp_pair: P |
-      # start ros bag record command (non-blocking)
-      # start joint trajectory record command (non-blocking)
-      # ready to run test. Press Enter to continue...
-      # run test: loop
-        # move to wp1 (blocking)
-        # move to wp2 (blocking)
-      # end loop
-
-    # prompt user press Enter to continue with test run
-
-
-
-
-
 
     return
 
@@ -722,7 +664,7 @@ def main():
 
   # done
   print("[ln:0130]> Ran test %s in session %s.\n" % (args.test_name, args.testsession_dir))
-  pdb.set_trace()
+  # pdb.set_trace()
 
 if __name__ == "__main__":
   main()
