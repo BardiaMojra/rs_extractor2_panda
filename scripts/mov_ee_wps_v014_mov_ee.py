@@ -67,8 +67,8 @@ DESCRIPTION = """ """
 # CONFIG
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-TESTSET_DIR = "/home/smerx/bags/dataset_session_001/"
-TEST_NAME = "test_001"
+TESTSET_DIR = "/home/smerx/bags/dataset_session_002/"
+TEST_NAME = "test_003"
 
 limb = "left" # right or left
 mov_speed = 0.3 # 0.0 to 1.0
@@ -76,29 +76,6 @@ accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 node_name = "baxter_ee_auto_mover_%s" % limb
 script_name = os.path.basename(__file__)
 
-
-# wpoint_labels = ["wp_number", "wp_name", "tcp_pose_x", "tcp_pose_y", "tcp_pose_z", "tcp_ort_x", "tcp_ort_y", "tcp_ort_z", "tcp_ort_w",
-#                            "ja_left_e0", "ja_left_e1", "ja_left_s0", "ja_left_s1", "ja_left_w0", "ja_left_w1", "ja_left_w2"]
-
-# # wp_labels_en
-# wp_number_en = 0
-# wp_name_en = 1
-# tcp_pose_x_en = 2
-# tcp_pose_y_en = 3
-# tcp_pose_z_en = 4
-# tcp_ort_x_en = 5
-# tcp_ort_y_en = 6
-# tcp_ort_z_en = 7
-# tcp_ort_w_en = 8
-# ja_left_e0_en = 9
-# ja_left_e1_en = 10
-# ja_left_s0_en = 11
-# ja_left_s1_en = 12
-# ja_left_w0_en = 13
-# ja_left_w1_en = 14
-# ja_left_w2_end = 15
-
-# MOV_EE_WPS_ACTIVE_PY = "/home/smerx/ros_ws/src/rs_extractor2/scripts/mov_ee_wps_v14.py"
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -125,7 +102,6 @@ BLUE    = "\033[34m"
 MAGENTA = "\033[35m"
 CYAN    = "\033[36m"
 WHITE   = "\033[37m"
-
 RESET   = "\033[0m"
 BOLD    = "\033[1m"
 
@@ -153,12 +129,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._speed = mov_speed
     self._accuracy = accuracy
     self.waypoints = list()
-    # self._x_min = x_min # boundaries (m meters)
-    # self._x_max = x_max
-    # self._y_min = y_min
-    # self._y_max = y_max
-    # self._z_min = z_min
-    # self._z_max = z_max
 
     # ------------- Create baxter_interface limb instance
     self._arm = limb
@@ -181,225 +151,12 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-  # def load_init_pose_fromVar(self, init_pose):
-  #   xyz = np.array(init_pose.wp_xyzxyzja6d)
-  #   xyz = xyz.reshape(1,-1)
-  #   # xyzw =  # np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-  #   xyzxyzw = np.hstack((xyz, xyzw))
-  #   print("load_waypoints(): xyz: %s:" % xyz )
-  #   print("load_waypoints(): xyzw: %s:" % xyzw )
-  #   print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-  #   self.waypoints = xyzxyzw.transpose()
-
-  #   pdb.set_trace()
-  #   return self.waypoints
-
-  # def parse_waypoints(self, waypoints_input):
-  #   # Try parsing JSON string
-  #   try:
-  #     wps = json.loads(waypoints_input)
-  #     return np.array(wps)
-  #   except:
-  #     # Otherwise, assume it's a file path
-  #     try:
-  #       wps = np.loadtxt(waypoints_input, delimiter=",")
-  #       return np.array(wps)
-  #     except Exception as e:
-  #       print("ERROR: Cannot parse waypoints input: %s" % e)
-  #       sys.exit(1)
-
-  # def load_waypoints_var(self, test_waypoints, loop_lim):
-  #   xyz = np.array(test_waypoints)
-  #   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-  #   xyzxyzw = np.hstack((xyz, xyzw))
-  #   # print("load_waypoints(): xyz: %s:" % xyz )
-  #   # print("load_waypoints(): xyzw: %s:" % xyzw )
-  #   print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-  #   # pdb.set_trace()
-  #   wps = xyzxyzw.copy()
-  #   for i in range(loop_lim-1):
-  #     wps = np.vstack((wps, xyzxyzw))
-  #   self.waypoints = wps
-  #   print("mov_ee_wps[ln:0175]: loaded waypoints: %s:" % self.waypoints )
-  #   return self.waypoints
-
-  # def load_init_pose_fromFile(self):
-  #   xyz = np.loadtxt(waypoints_npfile, delimiter=",")
-  #   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-  #   xyzxyzw = np.hstack((xyz, xyzw))
-  #   # print("load_waypoints(): xyz: %s:" % xyz )
-  #   # print("load_waypoints(): xyzw: %s:" % xyzw )
-  #   # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-  #   # pdb.set_trace()
-  #   self.waypoints = xyzxyzw[0,:]
-  #   return self.waypoints
-
-  # def load_waypoints(self):
-  #   xyz = np.loadtxt(waypoints_npfile, delimiter=",")
-  #   xyzw = np.tile([rot_x, rot_y, rot_z, rot_w], (xyz.shape[0],1))
-  #   xyzxyzw = np.hstack((xyz, xyzw))
-  #   # print("load_waypoints(): xyz: %s:" % xyz )
-  #   # print("load_waypoints(): xyzw: %s:" % xyzw )
-  #   # print("load_waypoints(): xyzxyzw: %s:" % xyzxyzw )
-  #   # pdb.set_trace()
-  #   self.waypoints = xyzxyzw
-  #   return self.waypoints
-
-  # def gen_waypoints(self):
-  #   Xs = list()
-  #   Ys = list()
-  #   Zs = list()
-  #   for i in range(waypoints_num):
-  #     # ------------------------------  cartesian constraint
-  #     x = np.random.uniform(x_min, x_max)
-  #     y = np.random.uniform(y_min, y_max)
-  #     z = np.random.uniform(z_min, z_max)
-  #     Xs.append(x)
-  #     Ys.append(y)
-  #     Zs.append(z)
-  #   xyz = np.vstack((Xs,Ys,Zs)).transpose()
-  #   self.waypoints = xyz
-  #   # df = pd.DataFrame(df, columns=(['x','y','z']))
-  #   return self.waypoints
-    # end of gen_waypoints()
-
-
-  def exec_wp(self, waypoint):
-    """ Computes inverse kinematics for a given 6D pose """
-    # pdb.set_trace()
-
-    # create the ROS msg
-    hdr = Header(stamp=rospy.Time.now(), frame_id='base')
-    poses = {
-      'left': PoseStamped(
-        header=hdr,
-        pose=Pose(
-          position=Point(
-            x = waypoint[0],
-            y = waypoint[1],
-            z = waypoint[2],
-          ),
-          orientation=Quaternion(
-            x = rot_x, #waypoint[3],
-            y = rot_y, #waypoint[4],
-            z = rot_z, #waypoint[5],
-            w = rot_w, #waypoint[6],
-          ),
-        ),
-      ),
-    }
-
-    print("ee pose: %s" % str(poses['left'].pose.position) )
-
-    # ---------------------------- move end-effector
-    # self.ikreq.pose_stamp = []
-    # self.ikreq.pose_stamp.append(poses[limb])
-    self.ikreq.pose_stamp = [poses[limb]]
-    try:
-      rospy.wait_for_service(self.ik_nodespace, 5.0)
-      resp = self.iksvc(self.ikreq)
-      # print("try:")
-      # print(" IK resp: %s" % str(resp))
-      IK_jointangles_names = resp.joints[0].name
-      # pdb.set_trace()
-      IK_jointangles = resp.joints[0].position
-      IK_solValid = resp.isValid
-      # print("IK solution: joint names: %s" % str(IK_jointangles_names))
-      # print("IK solution: joint angles: %s" % str(IK_jointangles))
-      # print("IK solution: valid: %s" % str(IK_solValid))
-      # print("\n\nMove to: joint angles: %s" % str(IK_jointangles))
-      # Set joint position speed ratio for execution
-      self._limb.set_joint_position_speed(self._speed)
-      limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-      self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
-                                            threshold=self._accuracy)
-      print("MOVED???\n\n\n")
-
-    except (rospy.ServiceException, rospy.ROSException), e: # type: ignore
-      rospy.logerr("Service call failed: %s" % (e,)) # type: ignore
-      print("except: %s", e) # type: ignore
-      print("except: %s", rospy.ServiceException)
-      print("except: %s", rospy.ROSException)
-      return 1
-
-    # Check if result valid, and type of seed ultimately used to get solution
-    # convert rospy's string representation of uint8[]'s to int's
-    resp_seeds = struct.unpack('<%dB' % len(resp.result_type), resp.result_type)
-    if (resp_seeds[0] != resp.RESULT_INVALID):
-      print("IK valid: ") # %s" % str(IK_solValid))
-      seed_str = {
-                  self.ikreq.SEED_USER: 'User Provided Seed',
-                  self.ikreq.SEED_CURRENT: 'Current Joint Angles',
-                  self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
-                  }.get(resp_seeds[0], 'None')
-      print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
-            (seed_str,))
-      limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-      # print("\nIK Joint Solution:\n %s", limb_joints)
-      print("------------------")
-    else:
-      print("INVALID POSE - No Valid Joint Solution Found.")
-    return
-    # end of exec_wp()
-
-
-  def exec_all_wps(self, waypoints):
-    for waypoint in waypoints:
-      self.exec_wp(waypoint)
-    return
-
-  def exec_traj(self):
-    rospy.sleep(1.0)
-    rospy.loginfo("[%s]:Waypoint execution started.\n" % (script_name))
-    print("  Press Ctrl-C to stop...")
-
-    # Set joint position speed ratio for execution
-    self._limb.set_joint_position_speed(self._speed)
-    loop_cntr = 0
-    # Loop until program is exited
-    while not rospy.is_shutdown():
-      loop_cntr += 1
-      print("Waypoint playback loop #%d " % (loop_cntr,))
-      if rospy.is_shutdown():
-        break
-      self._limb.move_to_joint_positions(self.waypoints, timeout=20.0,
-                                            threshold=self._accuracy)
-      rospy.sleep(3.0)
-    self._limb.set_joint_position_speed(mov_speed)
-
   def clean_shutdown(self):
-      print("\nExiting example...")
-      if not self._init_state:
-          print("Disabling robot...")
-          self._rs.disable()
-      return True
-
-# def parse_waypoints():
-#   if len(sys.argv) < 2:
-#     print("[ERROR] No waypoints provided.")
-#     print("Usage: rosrun rs_extractor2 mov_ee_wps.py '[[x1,y1,z1],[x2,y2,z2]]'")
-#     sys.exit(1)
-
-#   arg_str = sys.argv[1]
-
-#   # Try JSON first, fallback to literal_eval
-#   try:
-#     waypoints = json.loads(arg_str)
-#   except Exception:
-#     try:
-#       waypoints = ast.literal_eval(arg_str)
-#     except Exception as e:
-#       print("[ERROR] Failed to parse waypoints: %s" % e)
-#       print("Received string: %s" % arg_str)
-#       sys.exit(1)
-
-#   # Validate structure
-#   if not isinstance(waypoints, list) or not all(isinstance(w, list) for w in waypoints):
-#     print("[ERROR] Invalid waypoint format. Expected [[x,y,z], [x,y,z], ...]")
-#     sys.exit(1)
-
-#   print("[INFO] Parsed waypoints: %s" % waypoints)
-#   return waypoints
+    print("\nExiting example...")
+    if not self._init_state:
+      print("Disabling robot...")
+      self._rs.disable()
+    return True
 
 # ----------------------------------------------------- test config class
 class Test_Config:
@@ -470,39 +227,6 @@ class Test_Config:
     wp_str += "(init_pose)\n"
     return stacked_wps, wp_str
 
-
-  # def gen_tcp_trajectory(self, waypoints, waypoint_loop, traj_increment_m):
-  #   # Generate TCP trajectory from waypoints
-  #   tcp_traj = []
-  #   for i in range(waypoint_loop):
-  #     for wp in waypoints:
-  #       tcp_traj.append(self._extract_xyz(wp))
-
-  #   # interpolate between waypoints with given increment
-  #   interp_traj = []
-  #   for i in range(len(tcp_traj)-1):
-  #     start_wp = tcp_traj[i]
-  #     end_wp = tcp_traj[i+1]
-  #     vec = end_wp - start_wp
-  #     dist = np.linalg.norm(vec)
-  #     num_steps = int(np.ceil(dist / traj_increment_m))
-  #     if num_steps < 1:
-  #       num_steps = 1
-  #     for step in range(num_steps):
-  #       alpha = float(step) / float(num_steps)
-  #       interp_wp = start_wp + alpha * vec
-  #       interp_traj.append(interp_wp)
-  #   # add final waypoint
-  #   if len(tcp_traj) > 0:
-  #     interp_traj.append(tcp_traj[-1])
-  #   tcp_traj = interp_traj
-  #   tcp_traj = np.vstack(tcp_traj)
-  #   tcp_traj = add_color_to_traj(tcp_traj)
-  #   plot3d_tcp_traj(tcp_traj)
-
-  #   pdb.set_trace()
-  #   return tcp_traj
-
   def mov_to_init_pose(self, manipulator, init_pose):
     # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
     print("[0497]:Moving to init pose..." )
@@ -511,8 +235,6 @@ class Test_Config:
                                           threshold=accuracy)
     rospy.loginfo("[%s]:Reached init pose." % (script_name))
     return
-
-
 
   def mov_ee_stack(self, manipulator, stk_wps):
     # move end effector through stacked waypoints
@@ -545,34 +267,61 @@ class Test_Config:
     rospy.loginfo("    waypoint_loop: %d" % self.waypoint_loop)
     rospy.loginfo("    wp_pair: %s" % self.wp_pair)
     rospy.loginfo("    stk_wp.len: %s" % (str(len(stk_wps))))
-    rospy.loginfo("    waypoints:\n%s" % stk_wp_str)
+    rospy.loginfo("%s    waypoints:\n%s%s%s" % (GREEN, CYAN,stk_wp_str, RESET))
 
     # prompt user to proceed with moving to init pose, press enter to continue, or ctrl-c to exit
 
 
+    try:
+      input(
+          GREEN +
+          "[init_pose]> Press Enter to continue with moving to init pose or Ctrl+C to exit...\n\n" +
+          RESET
+      )
+    except KeyboardInterrupt:
+      rospy.loginfo("User requested shutdown (Ctrl+C)")
+      rospy.signal_shutdown("Ctrl+C pressed by user")
+      sys.exit(0)
 
-
-    str_in = input(GREEN+"[init_pose]> Press Enter to continue with moving to init pose or Ctrl+c to exit...\n\n"+RESET)
+    # str_in = input(GREEN+"[init_pose]> Press Enter to continue with moving to init pose or Ctrl+c to exit...\n\n"+RESET)
     #print(str_in)
 
     # mov to init pose
     self.mov_to_init_pose(manipulator, self.init_pose)
 
     for i in range(self.testrun_loop):
+
+
       print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
         GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
 
-      # prompt user to proceed with test run, press enter to continue, or ctrl-c to exit
-      input("%s[%stest_run %2d:%2d%s]> Press Enter to continue with test run loop... \n\n%s" % (
-        GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
+
+
+      try:
+        # prompt user to proceed with test run, press enter to continue, or ctrl-c to exit
+        input("%s[%stest_run %2d:%2d%s]> Press Enter to continue with test run loop... \n\n%s" % (
+          GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
+      except KeyboardInterrupt:
+        rospy.loginfo("User requested shutdown (Ctrl+C)")
+        rospy.signal_shutdown("Ctrl+C pressed by user")
+        sys.exit(0)
 
       # print joint angle record command and ros bag record command with proper output path and filename
       traj_record_cmd = "rosrun baxter_tools joint_trajectory_recorder.py --lim b %s --output %s" % (limb, os.path.join(self.test_dir, "%s_%s_traj_record.csv" % (self.test_name, limb)))
       rosbag_record_cmd = "rosbag record -O %s /robot/joint_states /robot/limb/%s/joint_command" % (os.path.join(self.test_dir, "%s_%s.bag" % (self.test_name, limb)), limb)
       print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
       print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
-      input(GREEN+"[0608]>Press Enter to continue with test run or press ctrl+c to exit...\n\n"+RESET)
-
+      # input(GREEN+"[0608]>Press Enter to continue with test run or press ctrl+c to exit...\n\n"+RESET)
+      try:
+        input(
+            GREEN +
+            "[0362]> Press Enter to continue with moving to init pose or Ctrl+C to exit...\n\n" +
+            RESET
+        )
+      except KeyboardInterrupt:
+        rospy.loginfo("User requested shutdown (Ctrl+C)")
+        rospy.signal_shutdown("Ctrl+C pressed by user")
+        sys.exit(0)
       self.mov_ee_stack(manipulator, stk_wps)
 
       print("%s=== Completed test run loop #%d/%d ===\n%s" % (

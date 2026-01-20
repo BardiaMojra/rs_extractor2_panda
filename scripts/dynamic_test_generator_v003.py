@@ -45,13 +45,13 @@ except ImportError:
 # CONFIGURATION
 # ---------------------------------------------------------------------------
 
-NUM_TESTS = 5 # Number of tests (pairs) to sample
+NUM_TESTS = 100 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
-SESSION_NAME = "dataset_session_002_dev_" # + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
+SESSION_NAME = "dataset_session_002" #_dev_" # + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions #
 
-WAYPOINT_LOOP = 5
-TESTRUN_LOOP = 3
+WAYPOINT_LOOP = 2
+TESTRUN_LOOP = 1
 # Default orientation (same for all waypoints)
 # rot_x, rot_y, rot_z, rot_w = -0.58, 0.41, 0.27, 0.65
 

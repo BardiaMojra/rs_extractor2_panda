@@ -31,7 +31,7 @@ directory by passing the test session directory path. """
 # CONFIG
 # ---------------------------------------------------------------------------
 EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-TESTSET_DIR = "/home/smerx/bags/dataset_session_001/"
+TESTSET_DIR = "/home/smerx/bags/dataset_session_002/"
 MOV_EE_WPS_ACTIVE_PY = "/home/smerx/ros_ws/src/rs_extractor2/scripts/mov_ee_wps_v14.py"
 
 # ---------------------------------------------------------------------------
