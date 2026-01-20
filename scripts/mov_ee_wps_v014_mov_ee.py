@@ -67,8 +67,17 @@ DESCRIPTION = """ """
 # CONFIG
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-TESTSET_DIR = "/home/smerx/bags/dataset_session_002/"
+SESSION_DIR = "/home/smerx/bags/dataset_session_002/"
 TEST_NAME = "test_003"
+
+# rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
+ROSBAG_TOPICS = " /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw "
+ROSBAG_NAME = TEST_NAME + ".bag"
+ROSBAG_PATH = os.path.join(SESSION_DIR, TEST_NAME, ROSBAG_NAME)
+ROSBAG_CMD = "rosbag record " + ROSBAG_TOPICS + " -O " + ROSBAG_PATH
+
+
+
 
 limb = "left" # right or left
 mov_speed = 0.3 # 0.0 to 1.0
@@ -390,7 +399,7 @@ def plot3d_tcp_traj(tcp_traj):
 def main():
   # input:
   parser = argparse.ArgumentParser(description=DESCRIPTION)
-  parser.add_argument("--testsession_dir", default=TESTSET_DIR, \
+  parser.add_argument("--testsession_dir", default=SESSION_DIR, \
     help="Test session directory (e.g., /home/smerx/bags/dataset_session_001/")
   parser.add_argument("--test_name", default=TEST_NAME, \
     help="Specific test name to run, e.g., test_001. If not provided, exit.")
