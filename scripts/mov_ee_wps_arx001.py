@@ -291,6 +291,10 @@ class waypoint_manipulation_manager(object): # waypoint manager
                                             threshold=self._accuracy)
 
       print("MOVED???\n\n\n")
+      # Wait until the EE is near the target before proceeding to next waypoint.
+      self._wait_for_position(np.asarray(waypoint[0:3], dtype=float),
+                              pos_tol=0.01,
+                              timeout=5.0)
 
       # pdb.set_trace()
 
@@ -331,6 +335,27 @@ class waypoint_manipulation_manager(object): # waypoint manager
       print("INVALID POSE - No Valid Joint Solution Found.")
     return
     # end of exec_wp()
+
+  def _wait_for_position(self, target_xyz, pos_tol=0.01, timeout=5.0):
+    """
+    Poll current EE position until within tolerance or timeout (seconds).
+    """
+    start = rospy.Time.now()
+    rate = rospy.Rate(50)
+    while not rospy.is_shutdown():
+      cur_pose = self._limb.endpoint_pose()
+      cur_xyz = np.array([
+        cur_pose['position'].x,
+        cur_pose['position'].y,
+        cur_pose['position'].z
+      ], dtype=float)
+      err = np.linalg.norm(target_xyz - cur_xyz)
+      if err < pos_tol:
+        return True
+      if (rospy.Time.now() - start).to_sec() > timeout:
+        rospy.logwarn("Waypoint wait timed out (err=%.4f m)", err)
+        return False
+      rate.sleep()
 
 
   def exec_all_wps(self, waypoints):

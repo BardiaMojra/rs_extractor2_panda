@@ -336,7 +336,7 @@ def parse_waypoints():
 
 
 def main():
-  waypoints = parse_waypoints()
+  # waypoints = parse_waypoints()
   rospy.loginfo("[%s]:Parsed waypoints: %s" % (script_name, waypoints))
   rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, node_name))
   rospy.init_node(node_name, anonymous=True)
