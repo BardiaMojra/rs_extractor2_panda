@@ -204,6 +204,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
     # pdb.set_trace()
     print("[0204]> exec_wp: %s" % waypoint.get("wp_name"))
 
+
+
+    print("tcp_xyz: %s" % str(waypoint.get("tcp_xyz")))
     # create the ROS msg
     hdr = Header(stamp=rospy.Time.now(), frame_id='base')
     poses = {
