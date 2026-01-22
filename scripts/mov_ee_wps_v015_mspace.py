@@ -201,12 +201,13 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
   def exec_wp(self, waypoint):
     """ Computes inverse kinematics for a given 6D pose """
-    # pdb.set_trace()
     print("[0204]> exec_wp: %s" % waypoint.get("wp_name"))
-
-
-
     print("tcp_xyz: %s" % str(waypoint.get("tcp_xyz")))
+    print("tcp_xyzw: %s" % str(waypoint.get("tcp_xyzw")))
+    pdb.set_trace()
+
+
+
     # create the ROS msg
     hdr = Header(stamp=rospy.Time.now(), frame_id='base')
     poses = {
