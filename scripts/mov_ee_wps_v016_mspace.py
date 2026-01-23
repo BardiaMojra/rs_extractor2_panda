@@ -33,6 +33,11 @@ import rospy
 import os
 import baxter_interface
 import baxter_pykdl
+try:
+  # Prefer PyKDL for rotations; fall back to baxter_pykdl's wrapper if needed.
+  from PyKDL import Rotation
+except ImportError:
+  Rotation = baxter_pykdl.Rotation
 import numpy as np
 import struct
 
@@ -165,8 +170,84 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
+    self.KP = 2.0
+    self.KO = 1.5
+    self.dist_tol = .05 # 5 cm
+    self.rot_tol = 0.10 # ~6 degrees
 
 
+
+
+  def mov_jvel_gem(self, wp):
+
+    rate = rospy.Rate(100)
+    # rospy.loginfo("Starting Waypoint Mission...")
+    rospy.loginfo("[mspace mover]> move to waypoint: %s" % wp.get("wp_name"))
+
+    reached = False
+    while not rospy.is_shutdown() and not reached:
+      # wp = self.waypoints[self.current_wp_idx]
+
+      # Get command and status
+      q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
+
+      if reached:
+        rospy.loginfo("Waypoint reached! $", wp.get("wp_name") )
+
+        break
+      # continue
+
+
+      # joint names(rob): ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
+      # joint names(wp): ['left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
+      # Apply Command
+      joint_names = self._limb.joint_names()
+      # joint_names = wp.get("jointangle_labels")
+      # print("joint names(rob): %s" % str(joint_names))
+      # print("joint names(wp): %s" % str(wp.get("jointangle_labels")))
+      # print("q_dot: %s" % str(q_dot))
+      # Flatten to a 1-D float list and publish in the robot's joint order.
+      q_dot_flat = np.asarray(q_dot, dtype=float).reshape(-1)
+      if q_dot_flat.size != len(joint_names):
+        rospy.logwarn("q_dot size %d does not match joint_names %d; skipping velocity command",
+                      q_dot_flat.size, len(joint_names))
+        break
+      cmd = dict(zip(joint_names, q_dot_flat))
+      self._limb.set_joint_velocities(cmd)
+      rate.sleep()
+
+    return
+
+  def get_velocity_command(self, target_pos, target_ori):
+    """Calculates q_dot based on a specific target."""
+    cur_pose = self._limb.endpoint_pose()
+
+    # Current Position & Orientation
+    x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
+    q_cur = Rotation.Quaternion(cur_pose['orientation'].x,
+                                cur_pose['orientation'].y,
+                                cur_pose['orientation'].z,
+                                cur_pose['orientation'].w)
+
+    # 1. Linear Error & Velocity
+    pos_err = np.array(target_pos) - x_cur
+    v_lin = self.KP * pos_err
+
+    # 2. Angular Error & Velocity
+    t_ori_kdl = Rotation.Quaternion(*target_ori)
+    q_err = t_ori_kdl * q_cur.Inverse()
+    v_ang_vec = q_err.GetRot()
+    v_ang = self.KO * v_ang_vec
+
+    # 3. Check if target is reached
+    reached = np.linalg.norm(pos_err) < self.dist_tol and v_ang_vec.Norm() < self.rot_tol
+
+    # 4. Jacobian Math
+    V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
+    J = self.bax_kdl.jacobian()
+    q_dot = np.dot(np.linalg.pinv(J), V)
+
+    return q_dot, reached
 
 
 
@@ -315,24 +396,24 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #   return False
   #   # end of exec_wp()
 
-  def mov_to_wp_jacobian(self, wp):
+  # def mov_to_wp_jacobian(self, wp):
 
 
-    # Get command and status
-    q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
+    # # Get command and status
+    # q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
 
-    if reached:
-        rospy.loginfo("Waypoint %d Reached!", wp.get("wp_name"))
-        self.current_wp_idx += 1
-        if self.current_wp_idx >= len(self.waypoints):
-            break
-        continue
+    # if reached:
+    #     rospy.loginfo("Waypoint %d Reached!", wp.get("wp_name"))
+    #     self.current_wp_idx += 1
+    #     if self.current_wp_idx >= len(self.waypoints):
+    #         break
+    #     continue
 
-    # Apply Command
-    joint_names = self.limb.joint_names()
-    self.limb.set_joint_velocities(dict(zip(joint_names, q_dot)))
+    # # Apply Command
+    # joint_names = self.limb.joint_names()
+    # self.limb.set_joint_velocities(dict(zip(joint_names, q_dot)))
 
-    rate.sleep()
+    # rate.sleep()
 
 
   # def mov_jvel_gem(self, mov_speed, wp, accuracy):
@@ -525,7 +606,7 @@ class Test_Config:
       else:
         # Use Jacobian-based velocity control toward the waypoint.
         # self.movee_jacobian_velocity_method(mov_speed, wp, manipulator, accuracy)
-        manipulator.mov_jvel_gem(mov_speed, wp, accuracy)
+        manipulator.mov_jvel_gem(wp)
 
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
     return
