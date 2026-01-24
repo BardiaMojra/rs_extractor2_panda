@@ -170,8 +170,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-    self.KP = 2.0
-    self.KO = 1.5
+    self.KP = 1.5
+    self.KO = 1.2
     self.dist_tol = .05 # 5 cm
     self.rot_tol = 0.10 # ~6 degrees
 
@@ -188,6 +188,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
     while not rospy.is_shutdown() and not reached:
       # wp = self.waypoints[self.current_wp_idx]
 
+      print("taget_xyz: %s" % str(wp.get("tcp_xyz")))
+      print("target_ori: %s" % str(wp.get("tcp_xyzw")))
+
       # Get command and status
       q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
 
@@ -203,8 +206,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
       # Apply Command
       joint_names = self._limb.joint_names()
       # joint_names = wp.get("jointangle_labels")
-      # print("joint names(rob): %s" % str(joint_names))
-      # print("joint names(wp): %s" % str(wp.get("jointangle_labels")))
+      print("joint names(rob): %s" % str(joint_names))
+      print("joint names(wp): %s" % str(wp.get("jointangle_labels")))
       # print("q_dot: %s" % str(q_dot))
       # Flatten to a 1-D float list and publish in the robot's joint order.
       q_dot_flat = np.asarray(q_dot, dtype=float).reshape(-1)
@@ -214,13 +217,18 @@ class waypoint_manipulation_manager(object): # waypoint manager
         break
       cmd = dict(zip(joint_names, q_dot_flat))
       self._limb.set_joint_velocities(cmd)
+      print("\n\n ")cd
       rate.sleep()
 
     return
 
-  def get_velocity_command(self, target_pos, target_ori):
+  def get_velocity_command(self, x_tar, q_tar):
+
+
     """Calculates q_dot based on a specific target."""
     cur_pose = self._limb.endpoint_pose()
+
+
 
     # Current Position & Orientation
     x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
@@ -229,15 +237,26 @@ class waypoint_manipulation_manager(object): # waypoint manager
                                 cur_pose['orientation'].z,
                                 cur_pose['orientation'].w)
 
+    print("x_cur: %s" % str(x_cur))
+    print("x_tar: %s" % str(x_tar))
+    print("x_err: %s" % str(x_cur - x_tar))
+    print("x_dis (m): %s" % str(np.linalg.norm(x_cur - x_tar)))
+
+    print("q_cur: %s" % str(q_cur))
+    print("q_tar: %s" % str(q_tar))
+
+
     # 1. Linear Error & Velocity
-    pos_err = np.array(target_pos) - x_cur
+    pos_err = np.array(x_tar) - x_cur
     v_lin = self.KP * pos_err
 
     # 2. Angular Error & Velocity
-    t_ori_kdl = Rotation.Quaternion(*target_ori)
+    t_ori_kdl = Rotation.Quaternion(*q_tar)
     q_err = t_ori_kdl * q_cur.Inverse()
     v_ang_vec = q_err.GetRot()
     v_ang = self.KO * v_ang_vec
+
+    print("q_err: %s" % str(q_err))
 
     # 3. Check if target is reached
     reached = np.linalg.norm(pos_err) < self.dist_tol and v_ang_vec.Norm() < self.rot_tol
