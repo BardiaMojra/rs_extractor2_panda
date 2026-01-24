@@ -181,6 +181,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
   def mov_jvel_gem(self, wp):
 
     rate = rospy.Rate(100)
+    joint_names = list(getattr(self.bax_kdl, "_joint_names", self._limb.joint_names()))
     # rospy.loginfo("Starting Waypoint Mission...")
     rospy.loginfo("[mspace mover]> move to waypoint: %s" % wp.get("wp_name"))
 
@@ -204,8 +205,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
       # joint names(rob): ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
       # joint names(wp): ['left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
       # Apply Command
-      joint_names = self._limb.joint_names()
-      # joint_names = wp.get("jointangle_labels")
       print("joint names(rob): %s" % str(joint_names))
       print("joint names(wp): %s" % str(wp.get("jointangle_labels")))
       # print("q_dot: %s" % str(q_dot))
@@ -220,6 +219,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
       print("\n\n ")
       rate.sleep()
 
+    # Stop residual motion.
+    self._limb.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
     return
 
   def get_velocity_command(self, x_tar, q_tar):
@@ -248,25 +249,29 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # 1. Linear Error & Velocity
     pos_err = np.array(x_tar) - x_cur
+    print("pos_err: %s" % str(pos_err))
+    print("np.linalg.norm(pos_err): %s" % str(np.linalg.norm(pos_err)))
     v_lin = self.KP * pos_err
 
     # 2. Angular Error & Velocity
-    t_ori_kdl = Rotation.Quaternion(*q_tar)
-    q_err = t_ori_kdl * q_cur.Inverse()
+    q_tar_rot = Rotation.Quaternion(*q_tar)
+    q_err = q_cur.Inverse() * q_tar_rot
+
     v_ang_vec = q_err.GetRot()
     v_ang = self.KO * v_ang_vec
 
     print("q_err: %s" % str(q_err))
-    print("q_err (q_cur * q_tar.conjugate ): %s" % str(q_cur * q_tar.conjugate ))
-    print("q_err (q_tar * q_cur.conjugate ): %s" % str(q_tar * q_cur.conjugate ))
+    print("q_err (q_cur * q_tar.Inverse()): %s" % str(q_cur * q_tar_rot.Inverse()))
+    print("q_err (q_tar * q_cur.Inverse()): %s" % str(q_tar_rot * q_cur.Inverse()))
 
     # 3. Check if target is reached
     reached = np.linalg.norm(pos_err) < self.dist_tol and v_ang_vec.Norm() < self.rot_tol
 
     # 4. Jacobian Math
     V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
-    J = self.bax_kdl.jacobian()
+    J = self.bax_kdl.jacobian(self._limb.joint_angles())
     q_dot = np.dot(np.linalg.pinv(J), V)
+    q_dot = np.clip(q_dot, -0.8, 0.8)
     print("q_dot: %s" % str(q_dot))
     print("reached: %s" % str(reached))
     return q_dot, reached
