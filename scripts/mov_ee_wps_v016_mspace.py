@@ -188,8 +188,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     while not rospy.is_shutdown() and not reached:
       # wp = self.waypoints[self.current_wp_idx]
 
-      print("taget_xyz: %s" % str(wp.get("tcp_xyz")))
-      print("target_ori: %s" % str(wp.get("tcp_xyzw")))
+      # print("taget_xyz: %s" % str(wp.get("tcp_xyz")))
+      # print("target_ori: %s" % str(wp.get("tcp_xyzw")))
 
       # Get command and status
       q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
@@ -217,7 +217,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
         break
       cmd = dict(zip(joint_names, q_dot_flat))
       self._limb.set_joint_velocities(cmd)
-      print("\n\n ")cd
+      print("\n\n ")
       rate.sleep()
 
     return
@@ -257,6 +257,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     v_ang = self.KO * v_ang_vec
 
     print("q_err: %s" % str(q_err))
+    print("q_err (q_cur * q_tar.conjugate ): %s" % str(q_cur * q_tar.conjugate ))
+    print("q_err (q_tar * q_cur.conjugate ): %s" % str(q_tar * q_cur.conjugate ))
 
     # 3. Check if target is reached
     reached = np.linalg.norm(pos_err) < self.dist_tol and v_ang_vec.Norm() < self.rot_tol
@@ -265,7 +267,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
     J = self.bax_kdl.jacobian()
     q_dot = np.dot(np.linalg.pinv(J), V)
-
+    print("q_dot: %s" % str(q_dot))
+    print("reached: %s" % str(reached))
     return q_dot, reached
 
 
