@@ -172,8 +172,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-    self.KP = 1.5
-    self.KO = 1.5
+    self.KP = -.1
+    self.KO = -.05
     self.dist_tol = .05 # 5 cm
     self.rot_tol = 0.10 # ~6 degrees
 
@@ -189,11 +189,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     reached = False
     while not rospy.is_shutdown() and not reached:
-      # wp = self.waypoints[self.current_wp_idx]
-
-      # print("taget_xyz: %s" % str(wp.get("tcp_xyz")))
-      # print("target_ori: %s" % str(wp.get("tcp_xyzw")))
-
       # Get command and status
       q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
 
@@ -201,11 +196,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
         rospy.loginfo("Waypoint reached! $", wp.get("wp_name") )
 
         break
-      # continue
 
-      # joint names(joint_names): ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
-      # joint names(wp.get): ['left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
-      # Apply Command
       print("joint names(rob): %s" % str(joint_names))
       print("joint names(wp): %s" % str(wp.get("jointangle_labels")))
       # print("q_dot: %s" % str(q_dot))
@@ -246,16 +237,20 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
     # 1. Linear Error & Velocity
-    pos_err = np.array(x_tar) - x_cur
+    # pos_err = np.array(x_tar) - x_cur
+    pos_err = np.array([0, 0, 1])
+
     print("pos_err: %s" % str(pos_err))
     print("np.linalg.norm(pos_err): %s" % str(np.linalg.norm(pos_err)))
     v_lin = self.KP * pos_err
 
     # 2. Angular Error & Velocity
     q_tar_rot = Rotation.Quaternion(*q_tar)
-    q_err = q_cur.Inverse() * q_tar_rot
+    # q_err = q_cur.Inverse() * q_tar_rot
+    q_err = Rotation.Quaternion(0, 0, 0, 1)
 
-    v_ang_vec = q_err.GetRot()
+    # v_ang_vec = q_err.GetRot()
+    v_ang_vec = np.array([0,0,0])
     v_ang = self.KO * v_ang_vec
 
     print("q_err: %s" % str(q_err))
@@ -266,12 +261,14 @@ class waypoint_manipulation_manager(object): # waypoint manager
     reached = np.linalg.norm(pos_err) < self.dist_tol and v_ang_vec.Norm() < self.rot_tol
 
     # 4. Jacobian Math
-    V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
+    # V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
+    V = np.array([v_lin[0], v_lin[1], v_lin[2], 0.0, 0.0, 0.0])
     J = self.bax_kdl.jacobian(self._limb.joint_angles())
     q_dot = np.dot(np.linalg.pinv(J), V)
     q_dot = np.clip(q_dot, -0.8, 0.8)
     print("q_dot: %s" % str(q_dot))
     print("reached: %s" % str(reached))
+    # pdb.set_trace()
     return q_dot, reached
 
 
