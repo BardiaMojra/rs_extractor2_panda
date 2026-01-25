@@ -137,7 +137,7 @@ class waypoint_obj:
     self.wp_xyzxyzwja6d = tcp_xyz + tcp_xyzw + joint_angles
 
     print("Created waypoint_obj: %s" % self.wp_name)
-    print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
+    # print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
     # pdb.set_trace()
 
 # ----------------------------------------------------- waypoint manager class
@@ -543,14 +543,14 @@ class Test_Config:
     self.session_dir = session_dir
     self.session_name = os.path.basename(os.path.normpath(session_dir))
     # init terminal print
-    print("[ln:0072]>Loading test session from: %s" % session_dir)
-    print("[ln:0073]>Session name: %s" % self.session_name)
+    print("[ln:0072]>%sLoading test session from: %s%s%s" % (GREEN, CYAN, session_dir, RESET))
+    print("[ln:0073]>%sSession name: %s%s%s" % (GREEN, CYAN, self.session_name, RESET))
     self.test_name = test_name
     self.test_dir = os.path.join(self.session_dir, self.test_name)
     if not os.path.isdir(self.test_dir):
       sys.stderr.write("[ln:0080]>Test directory not found: %s\n" % self.test_dir)
       sys.exit(1)
-    print("[ln:0083]>Loaded test: %s" % self.test_name)
+    print("[ln:0083]>%sLoaded test: %s%s%s" % (GREEN, CYAN, self.test_name, RESET))
     self.test_cfg_yaml_path = os.path.join(self.test_dir, self.test_name + "_config.yaml")
     self.test_cfg = self.load_yaml_obj(self.test_cfg_yaml_path)
 
@@ -590,7 +590,7 @@ class Test_Config:
 
     # pdb.set_trace()
     # Stack waypoints for the given number of loops
-    space = "                                              "
+    space = "      "
     stacked_wps = []
     wp_str = ""
     stacked_wps.append(init_pose)  # add init pose at start
@@ -758,23 +758,47 @@ class Test_Config:
     manipulator = waypoint_manipulation_manager()
 
     # print test info
-    rospy.loginfo("test info:" )
-    rospy.loginfo("  test_name: %s" % self.test_name)
-    rospy.loginfo("  testrun_loop: %d" % self.testrun_loop)
-    rospy.loginfo("  waypoint_loop: %d" % self.waypoint_loop)
-    rospy.loginfo("  wp_pair: %s" % self.wp_pair)
-    rospy.loginfo("  stk_wp.len: %s" % (str(len(stk_wps))))
-    rospy.loginfo("%s    waypoints:\n%s%s%s" % (GREEN, CYAN,stk_wp_str, RESET))
+    # rospy.loginfo("\n%stest info:%s" % (BLUE, RESET))
+    print("\n%stest info:%s" % (BLUE, RESET))
+    print("%s test_name: %s%s%s" % (GREEN, CYAN, self.test_name, RESET))
+    print("%s test_dir: %s%s%s" % (GREEN, CYAN, self.test_dir, RESET))
+    print("%s test_cfg_yaml_path: %s%s%s" % (GREEN, CYAN, self.test_cfg_yaml_path, RESET))
+    print("%s testrun_loop: %s%d%s" % (GREEN, CYAN, self.testrun_loop, RESET))
+    print("%s waypoint_loop: %s%d%s" % (GREEN, CYAN, self.waypoint_loop, RESET))
+    print("%s wp_pair: %s%s%s" % (GREEN, CYAN, self.wp_pair, RESET))
+    print("%s stk_wp.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
+    print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN,stk_wp_str, RESET))
 
     # prompt user to proceed with moving to init pose, press enter to continue, or ctrl-c to exit
 
 
     try:
-      input(
-          GREEN +
-          "[init_pose]> Press Enter to continue with moving to init pose or Ctrl+C to exit...\n\n" +
-          RESET
+      cli_input = input(
+        GREEN +
+        "[init_pose]> Press Enter to continue with moving to init pose, Ctrl+C to abort. Continue? (y/n)\n\n" +
+        RESET
       )
+
+      s = cli_input.strip().lower()
+
+      # Continue on empty input, y, yes
+      if s == "" or s in ("y", "yes"):
+        pass  # continue with the rest of your code
+
+      # Abort on n, no
+      elif s in ("n", "no"):
+        print("Exiting...")
+        rospy.loginfo("User requested shutdown (n/no)")
+        rospy.signal_shutdown("User chose not to continue")
+        sys.exit(0)
+
+      # Unknown input => exit
+      else:
+        print(RED + "[0786]> UNKNOWN INPUT. Exiting..." + RESET)
+        rospy.loginfo("Unknown user input: %r" % cli_input)
+        rospy.signal_shutdown("Unknown user input")
+        sys.exit(0)
+
     except KeyboardInterrupt:
       rospy.loginfo("User requested shutdown (Ctrl+C)")
       rospy.signal_shutdown("Ctrl+C pressed by user")
@@ -788,9 +812,23 @@ class Test_Config:
       print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
         GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
       try:
-        # prompt user to proceed with test run, press enter to continue, or ctrl-c to exit
-        input("%s[%stest_run %2d:%2d%s]> Press Enter to continue with test run loop... \n\n%s" % (
-          GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
+        cli_input = input(
+          GREEN +
+          "[init_pose]> Press Enter to continue with moving to init pose, Ctrl+C to abort. Continue? (y/n)\n\n" +
+          RESET)
+        s = cli_input.strip().lower()
+        if s == "" or s in ("y", "yes"): # Continue on empty input, y, yes
+          pass  # continue with the rest of your code
+        elif s in ("n", "no"): # Abort on n, no
+          print("Exiting...")
+          rospy.loginfo("User requested shutdown (n/no)")
+          rospy.signal_shutdown("User chose not to continue")
+          sys.exit(0)
+        else: # Unknown input => exit
+          print(RED + "[0786]> UNKNOWN INPUT. Exiting..." + RESET)
+          rospy.loginfo("Unknown user input: %r" % cli_input)
+          rospy.signal_shutdown("Unknown user input")
+          sys.exit(0)
       except KeyboardInterrupt:
         rospy.loginfo("User requested shutdown (Ctrl+C)")
         rospy.signal_shutdown("Ctrl+C pressed by user")
@@ -801,17 +839,30 @@ class Test_Config:
       rosbag_record_cmd = "rosbag record -O %s /robot/joint_states /robot/limb/%s/joint_command" % (os.path.join(self.test_dir, "%s_%s.bag" % (self.test_name, limb)), limb)
       print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
       print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
-      # input(GREEN+"[0608]>Press Enter to continue with test run or press ctrl+c to exit...\n\n"+RESET)
+
       try:
-        input(
-            GREEN +
-            "[0362]> Press Enter to continue with moving to init pose or Ctrl+C to exit...\n\n" +
-            RESET
-        )
+        cli_input = input(
+          GREEN +
+          "[init_pose]> Press Enter to continue with moving to init pose, Ctrl+C to abort. Continue? (y/n)\n\n" +
+          RESET)
+        s = cli_input.strip().lower()
+        if s == "" or s in ("y", "yes"): # Continue on empty input, y, yes
+          pass  # continue with the rest of your code
+        elif s in ("n", "no"): # Abort on n, no
+          print("Exiting...")
+          rospy.loginfo("User requested shutdown (n/no)")
+          rospy.signal_shutdown("User chose not to continue")
+          sys.exit(0)
+        else: # Unknown input => exit
+          print(RED + "[0786]> UNKNOWN INPUT. Exiting..." + RESET)
+          rospy.loginfo("Unknown user input: %r" % cli_input)
+          rospy.signal_shutdown("Unknown user input")
+          sys.exit(0)
       except KeyboardInterrupt:
         rospy.loginfo("User requested shutdown (Ctrl+C)")
         rospy.signal_shutdown("Ctrl+C pressed by user")
         sys.exit(0)
+
       self.movee_stack_mspace(manipulator, stk_wps)
 
       print("%s=== Completed test run loop #%d/%d ===\n%s" % (
