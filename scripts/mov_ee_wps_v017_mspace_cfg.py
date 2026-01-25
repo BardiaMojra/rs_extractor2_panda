@@ -237,32 +237,28 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
     # 1. Linear Error & Velocity
-    # pos_err = np.array(x_tar) - x_cur
-    pos_err = np.array([0, 0, 1])
-
+    pos_err = np.array(x_tar) - x_cur
     print("pos_err: %s" % str(pos_err))
     print("np.linalg.norm(pos_err): %s" % str(np.linalg.norm(pos_err)))
     v_lin = self.KP * pos_err
 
     # 2. Angular Error & Velocity
     q_tar_rot = Rotation.Quaternion(*q_tar)
-    # q_err = q_cur.Inverse() * q_tar_rot
-    q_err = Rotation.Quaternion(0, 0, 0, 1)
+    rpy_cur = np.array(q_cur.GetRPY())
+    rpy_tar = np.array(q_tar_rot.GetRPY())
+    rpy_err = rpy_tar - rpy_cur
+    rpy_err = (rpy_err + np.pi) % (2 * np.pi) - np.pi  # wrap to [-pi, pi]
+    v_ang = self.KO * rpy_err
 
-    # v_ang_vec = q_err.GetRot()
-    v_ang_vec = np.array([0,0,0])
-    v_ang = self.KO * v_ang_vec
-
-    print("q_err: %s" % str(q_err))
-    # print("q_err (q_cur * q_tar.Inverse()): %s" % str(q_cur * q_tar_rot.Inverse()))
-    # print("q_err (q_tar * q_cur.Inverse()): %s" % str(q_tar_rot * q_cur.Inverse()))
+    print("rpy_cur: %s" % str(rpy_cur))
+    print("rpy_tar: %s" % str(rpy_tar))
+    print("rpy_err: %s" % str(rpy_err))
 
     # 3. Check if target is reached
-    reached = np.linalg.norm(pos_err) < self.dist_tol and v_ang_vec.Norm() < self.rot_tol
+    reached = np.linalg.norm(pos_err) < self.dist_tol and np.linalg.norm(rpy_err) < self.rot_tol
 
     # 4. Jacobian Math
-    # V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
-    V = np.array([v_lin[0], v_lin[1], v_lin[2], 0.0, 0.0, 0.0])
+    V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang[0], v_ang[1], v_ang[2]])
     J = self.bax_kdl.jacobian(self._limb.joint_angles())
     q_dot = np.dot(np.linalg.pinv(J), V)
     q_dot = np.clip(q_dot, -0.8, 0.8)
