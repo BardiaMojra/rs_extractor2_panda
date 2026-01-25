@@ -172,8 +172,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-    self.KP = 1.5
-    self.KO = 1.5
+    self.KP = -.1
+    self.KO = -.05
     self.dist_tol = .05 # 5 cm
     self.rot_tol = 0.10 # ~6 degrees
 
@@ -189,11 +189,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     reached = False
     while not rospy.is_shutdown() and not reached:
-      # wp = self.waypoints[self.current_wp_idx]
-
-      # print("taget_xyz: %s" % str(wp.get("tcp_xyz")))
-      # print("target_ori: %s" % str(wp.get("tcp_xyzw")))
-
       # Get command and status
       q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
 
@@ -201,11 +196,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
         rospy.loginfo("Waypoint reached! $", wp.get("wp_name") )
 
         break
-      # continue
 
-      # joint names(joint_names): ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
-      # joint names(wp.get): ['left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
-      # Apply Command
       print("joint names(rob): %s" % str(joint_names))
       print("joint names(wp): %s" % str(wp.get("jointangle_labels")))
       # print("q_dot: %s" % str(q_dot))
