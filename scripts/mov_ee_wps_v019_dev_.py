@@ -59,7 +59,7 @@ from geometry_msgs.msg import (
 )
 from std_msgs.msg import Header
 from sensor_msgs.msg import JointState
-
+from std_msgs.msg import Float64
 from baxter_core_msgs.srv import (
     SolvePositionIK,
     SolvePositionIKRequest,
@@ -125,6 +125,21 @@ BOLD    = "\033[1m"
 
 #print BOLD + GREEN + "Success!" + RESET
 
+class debug_publisher(object):
+  def __init__(self):
+    # Namespace is optional; use "~" (private) params if desired.
+    self.pub_x_err   = rospy.Publisher('/debug/x_err', Float64, queue_size=10)
+    self.pub_q_err   = rospy.Publisher('/debug/q_err',   Float64, queue_size=10)
+    # self.pub_meas  = rospy.Publisher('/debug/meas',  Float64, queue_size=10)
+
+    self.rate_hz = rospy.get_param('~rate_hz', 50.0)
+    self.rate = rospy.Rate(self.rate_hz)
+
+  def publish(self, x_err, q_err):
+    self.pub_x_err.publish(Float64(x_err))
+    self.pub_q_err.publish(Float64(q_err))
+
+
 class waypoint_obj:
   def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
     self.wp_number = int(wp_number)
@@ -180,7 +195,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
 
-  def mov_jvel_gem(self, wp):
+  def mov_jvel_gem(self, wp, dbgr):
 
     rate = rospy.Rate(100)
     joint_names = list(getattr(self.bax_kdl, "_joint_names", self._limb.joint_names()))
@@ -190,7 +205,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     reached = False
     while not rospy.is_shutdown() and not reached:
       # Get command and status
-      q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
+      q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"), dbgr)
 
       if reached:
         rospy.loginfo("Waypoint reached! $", wp.get("wp_name") )
@@ -215,7 +230,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._limb.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
     return
 
-  def get_velocity_command(self, x_tar, q_tar):
+  def get_velocity_command(self, x_tar, q_tar, dbgr):
 
     """Calculates q_dot based on a specific target."""
     cur_pose = self._limb.endpoint_pose()
@@ -278,6 +293,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
     q_dot = np.clip(q_dot, -0.8, 0.8)
     print("q_dot: %s" % str(q_dot))
     print("reached: %s" % str(reached))
+
+
+    dbgr.publish(pos_err, rpy_err)
     # pdb.set_trace()
     return q_dot, reached
 
@@ -625,7 +643,7 @@ class Test_Config:
     rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
     return
 
-  def movee_stack_mspace(self, manipulator, stk_wps):
+  def movee_stack_mspace(self, manipulator, stk_wps, dbgr):
     rospy.loginfo("[0262]: Moving through waypoint stack via mixed-space arm movement.")
     # move end effector through stacked waypoints
     for wp in stk_wps:
@@ -643,7 +661,7 @@ class Test_Config:
       else:
         # Use Jacobian-based velocity control toward the waypoint.
         # self.movee_jacobian_velocity_method(mov_speed, wp, manipulator, accuracy)
-        manipulator.mov_jvel_gem(wp)
+        manipulator.mov_jvel_gem(wp, dbgr)
 
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
     return
@@ -756,6 +774,7 @@ class Test_Config:
 
     # move to init pose via joint angles
     manipulator = waypoint_manipulation_manager()
+    dbgr = debug_publisher()
 
     # print test info
     # rospy.loginfo("\n%stest info:%s" % (BLUE, RESET))
@@ -863,7 +882,7 @@ class Test_Config:
         rospy.signal_shutdown("Ctrl+C pressed by user")
         sys.exit(0)
 
-      self.movee_stack_mspace(manipulator, stk_wps)
+      self.movee_stack_mspace(manipulator, stk_wps, dbgr)
 
       print("%s=== Completed test run loop #%d/%d ===\n%s" % (
         GREEN, i + 1, self.testrun_loop, RESET))
@@ -942,7 +961,6 @@ def main():
   if args.test_name is None:
     print("[ln:0129]> Error: --test_name argument is required.\n")
     sys.exit(1)
-
 
 
   # init
