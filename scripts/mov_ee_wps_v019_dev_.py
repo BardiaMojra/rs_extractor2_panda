@@ -265,9 +265,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     # pos_dir = np.array([ 0.0, 0.0, 1.0]) # +z
     # pos_dir = np.array([ 0.0, 0.0,-1.0]) # -z
     # print("pos_dir: %s" % str(pos_dir))
-    # print("np.linalg.norm(pos_dir): %s" % str(np.linalg.norm(pos_dir)))
-
     # pos_err = pos_dir * dist
+
     print("pos_err: %s" % str(pos_err))
     v_lin = self.KP * pos_err
 
