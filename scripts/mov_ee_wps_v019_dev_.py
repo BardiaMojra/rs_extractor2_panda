@@ -59,7 +59,7 @@ from geometry_msgs.msg import (
 )
 from std_msgs.msg import Header
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, Float64MultiArray, MultiArrayDimension
 from baxter_core_msgs.srv import (
     SolvePositionIK,
     SolvePositionIKRequest,
@@ -127,18 +127,58 @@ BOLD    = "\033[1m"
 
 class debug_publisher(object):
   def __init__(self):
+    # '/debug/x_err_mag/data/'
+    # '/debug/q_err_mag/data/'
+    # rqt_plot /debug/x_err_mag/data /debug/q_err_mag/data
+
     # Namespace is optional; use "~" (private) params if desired.
-    self.pub_x_err   = rospy.Publisher('/debug/x_err', Float64, queue_size=10)
-    self.pub_q_err   = rospy.Publisher('/debug/q_err',   Float64, queue_size=10)
+    self.pub_x_err   = rospy.Publisher('/debug/x_err_mag', Float64, queue_size=10)
+    self.pub_q_err   = rospy.Publisher('/debug/q_err_mag',   Float64, queue_size=10)
     # self.pub_meas  = rospy.Publisher('/debug/meas',  Float64, queue_size=10)
+
+    # Array topic: pose = [x, y, z]
+    self.pub_cur_pos_xyz  = rospy.Publisher('/debug/cur_pos_xyz', Float64MultiArray, queue_size=10)
+    self.pub_tar_pos_xyz  = rospy.Publisher('/debug/tar_pos_xyz', Float64MultiArray, queue_size=10)
+    self.pub_cur_ori_xyzw = rospy.Publisher('/debug/cur_ori_xyzw', Float64MultiArray, queue_size=10)
+    self.pub_tar_ori_xyzw = rospy.Publisher('/debug/tar_ori_xyzw', Float64MultiArray, queue_size=10)
+    self.pub_cur_ori_rpy  = rospy.Publisher('/debug/cur_ori_rpy', Float64MultiArray, queue_size=10)
+    self.pub_tar_ori_rpy  = rospy.Publisher('/debug/tar_ori_rpy', Float64MultiArray, queue_size=10)
+
 
     self.rate_hz = rospy.get_param('~rate_hz', 50.0)
     self.rate = rospy.Rate(self.rate_hz)
+    # (Optional) pre-build layout metadata once
+    self.pose_layout = []
+    dim = MultiArrayDimension()
+    dim.label = "xyz"
+    dim.size = 3
+    dim.stride = 3
+    self.pose_layout.append(dim)
 
-  def publish(self, x_err, q_err):
-    self.pub_x_err.publish(Float64(x_err))
-    self.pub_q_err.publish(Float64(q_err))
+  def build_arr_msg(self, data):
+    # Publish array
+    msg = Float64MultiArray()
+    msg.layout.dim = self.pose_layout  # optional but nice
+    msg.layout.data_offset = 0
+    msg.data = [float(pose_xyz[0]), float(pose_xyz[1]), float(pose_xyz[2])]
+    # self.pub_pose_xyz.publish(msg)
+    return msg
 
+
+  def publish_nbg(self, x_err_mag, q_err_mag,
+                        cur_pos_xyz, cur_ori_xyzw,
+                        # tar_pos_xyz, tar_ori_xyzw,
+                        cur_ori_rpy, tar_ori_rpy):
+    self.pub_x_err.publish(Float64(x_err_mag))
+    self.pub_q_err.publish(Float64(q_err_mag))
+    self.pub_cur_pos_xyz.publish(Float64MultiArray(data=cur_pos_xyz))
+    self.pub_cur_ori_xyzw.publish(Float64MultiArray(data=cur_pos_))
+    self.pub_tar_pos_xyz.publish(Float64MultiArray(data=cur_pos_))
+    self.pub_tar_ori_xyzw.publish(Float64MultiArray(data=cur_pos_))
+    self.pub_cur_ori_rpy.publish(Float64MultiArray(data=cur_pos_))
+    self.pub_tar_ori_rpy.publish(Float64MultiArray(data=cur_pos_))
+
+    return
 
 class waypoint_obj:
   def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
@@ -277,6 +317,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     rpy_err = rpy_tar - rpy_cur
     rpy_err = (rpy_err + np.pi) % (2 * np.pi) - np.pi  # wrap to [-pi, pi]
     v_ang = self.KO * rpy_err
+    rpy_err_mag = np.linalg.norm(rpy_err)
+    pos_err_mag = np.linalg.norm(pos_err)
 
     print("rpy_cur: %s" % str(rpy_cur))
     print("rpy_tar: %s" % str(rpy_tar))
@@ -294,7 +336,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     print("reached: %s" % str(reached))
 
 
-    dbgr.publish(pos_err, rpy_err)
+    dbgr.publish_nbg(pos_err_mag, rpy_err_mag)
     # pdb.set_trace()
     return q_dot, reached
 
