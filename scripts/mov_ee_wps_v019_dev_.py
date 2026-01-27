@@ -49,6 +49,7 @@ except NameError:
   pass
 
 import pdb
+import math
 
 
 from geometry_msgs.msg import (
@@ -77,6 +78,7 @@ DESCRIPTION = """ """
 SESSION_DIR = "/home/smerx/bags/dataset_session_002/"
 TEST_NAME = "test_001"
 FULL_JSPACE_ENABLE = False
+USE_RPY = True
 
 
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
@@ -136,49 +138,149 @@ class debug_publisher(object):
     self.pub_q_err   = rospy.Publisher('/debug/q_err_mag',   Float64, queue_size=10)
     # self.pub_meas  = rospy.Publisher('/debug/meas',  Float64, queue_size=10)
 
+    # self.pub_pos  = rospy.Publisher('/debug/pos_xyz',    Float64MultiArray, queue_size=10)
+    # self.pub_quat = rospy.Publisher('/debug/quat_xyzw',  Float64MultiArray, queue_size=10)
+    # self.pub_rpy  = rospy.Publisher('/debug/rpy',        Float64MultiArray, queue_size=10)
+
+    # rqt_plot  /debug/cur_pos_xyz/data[0]/ /debug/cur_pos_xyz/data[1] /debug/cur_pos_xyz/data[2]
+    #           /debug/tar_pos_xyz/data[0] /debug/tar_pos_xyz/data[1] /debug/tar_pos_xyz/data[2]
+    #           /debug/xyz_err/data[0] /debug/xyz_err/data[1] /debug/xyz_err/data[2]
     # Array topic: pose = [x, y, z]
     self.pub_cur_pos_xyz  = rospy.Publisher('/debug/cur_pos_xyz', Float64MultiArray, queue_size=10)
     self.pub_tar_pos_xyz  = rospy.Publisher('/debug/tar_pos_xyz', Float64MultiArray, queue_size=10)
-    self.pub_cur_ori_xyzw = rospy.Publisher('/debug/cur_ori_xyzw', Float64MultiArray, queue_size=10)
-    self.pub_tar_ori_xyzw = rospy.Publisher('/debug/tar_ori_xyzw', Float64MultiArray, queue_size=10)
-    self.pub_cur_ori_rpy  = rospy.Publisher('/debug/cur_ori_rpy', Float64MultiArray, queue_size=10)
-    self.pub_tar_ori_rpy  = rospy.Publisher('/debug/tar_ori_rpy', Float64MultiArray, queue_size=10)
+    self.pub_xyz_err      = rospy.Publisher('/debug/xyz_err', Float64MultiArray, queue_size=10)
+    if USE_RPY:
+      # rqt_plot  /debug/cur_ori_rpy/data[0]/ /debug/cur_ori_rpy/data[1] /debug/cur_ori_rpy/data[2]
+      #           /debug/tar_ori_rpy/data[0] /debug/tar_ori_rpy/data[1] /debug/tar_ori_rpy/data[2]
+      #           /debug/rpy_err/data[0] /debug/rpy_err/data[1] /debug/rpy_err/data[2]
+      self.pub_cur_ori_rpy  = rospy.Publisher('/debug/cur_ori_rpy', Float64MultiArray, queue_size=10)
+      self.pub_tar_ori_rpy  = rospy.Publisher('/debug/tar_ori_rpy', Float64MultiArray, queue_size=10)
+      self.pub_rpy_err      = rospy.Publisher('/debug/rpy_err', Float64MultiArray, queue_size=10)
+    else:
+      # rqt_plot  /debug/cur_ori_xyzw/data[0]/ /debug/cur_ori_xyzw/data[1] /debug/cur_ori_xyzw/data[2]
+      #           /debug/tar_ori_xyzw/data[0] /debug/tar_ori_xyzw/data[1] /debug/tar_ori_xyzw/data[2]
+      #           /debug/xyzw_err/data[0] /debug/xyzw_err/data[1] /debug/xyzw_err/data[2]
+      self.pub_cur_ori_xyzw = rospy.Publisher('/debug/cur_ori_xyzw', Float64MultiArray, queue_size=10)
+      self.pub_tar_ori_xyzw = rospy.Publisher('/debug/tar_ori_xyzw', Float64MultiArray, queue_size=10)
+      self.pub_xyzw_err     = rospy.Publisher('/debug/xyzw_err', Float64MultiArray, queue_size=10)
 
 
     self.rate_hz = rospy.get_param('~rate_hz', 50.0)
     self.rate = rospy.Rate(self.rate_hz)
     # (Optional) pre-build layout metadata once
-    self.pose_layout = []
-    dim = MultiArrayDimension()
-    dim.label = "xyz"
-    dim.size = 3
-    dim.stride = 3
-    self.pose_layout.append(dim)
 
-  def build_arr_msg(self, data):
-    # Publish array
+    # Pre-build layouts once
+    # self.layout_pos  = self.make_layout("xyz", 3)
+    # self.layout_quat = self.make_layout("xyzw", 4)
+    # self.layout_rpy  = self.make_layout("rpy", 3)
+
+    self.layout_cur_pos_xyz  = self.make_layout("xyz", 3)
+    self.layout_tar_pos_xyz  = self.make_layout("xyz", 3)
+    self.layout_xyz_err      = self.make_layout("xyz", 3)
+
+    if USE_RPY:
+      self.layout_cur_ori_rpy  = self.make_layout("rpy", 3)
+      self.layout_tar_ori_rpy  = self.make_layout("rpy", 3)
+      self.layout_rpy_err  = self.make_layout("rpy", 3)
+    else:
+      self.layout_cur_ori_xyzw = self.make_layout("xyzw", 4)
+      self.layout_tar_ori_xyzw = self.make_layout("xyzw", 4)
+      self.layout_xyzw_err = self.make_layout("xyzw", 4)
+
+    # return
+
+  def make_layout(self, label, size):
+    """ Creates a 1D MultiArray layout for rqt/debug readability."""
+    dim = MultiArrayDimension()
+    dim.label = label
+    dim.size = size
+    dim.stride = size
+    return [dim]
+
+  def pub_array(self, pub, layout, data_list):
     msg = Float64MultiArray()
-    msg.layout.dim = self.pose_layout  # optional but nice
+    msg.layout.dim = layout
     msg.layout.data_offset = 0
-    msg.data = [float(pose_xyz[0]), float(pose_xyz[1]), float(pose_xyz[2])]
-    # self.pub_pose_xyz.publish(msg)
-    return msg
+    msg.data = [float(v) for v in data_list]
+    pub.publish(msg)
 
 
   def publish_nbg(self, x_err_mag, q_err_mag,
-                        cur_pos_xyz, cur_ori_xyzw,
-                        # tar_pos_xyz, tar_ori_xyzw,
-                        cur_ori_rpy, tar_ori_rpy):
+                        cur_pos_xyz, tar_pos_xyz, xyz_err,
+                        cur_ori_xyzw, tar_ori_xyzw, xyzw_err,
+                        cur_ori_rpy, tar_ori_rpy, rpy_err):
+
+    # publish floats
     self.pub_x_err.publish(Float64(x_err_mag))
     self.pub_q_err.publish(Float64(q_err_mag))
-    self.pub_cur_pos_xyz.publish(Float64MultiArray(data=cur_pos_xyz))
-    self.pub_cur_ori_xyzw.publish(Float64MultiArray(data=cur_pos_))
-    self.pub_tar_pos_xyz.publish(Float64MultiArray(data=cur_pos_))
-    self.pub_tar_ori_xyzw.publish(Float64MultiArray(data=cur_pos_))
-    self.pub_cur_ori_rpy.publish(Float64MultiArray(data=cur_pos_))
-    self.pub_tar_ori_rpy.publish(Float64MultiArray(data=cur_pos_))
+
+
+    # self.pub_x_err.publish(Float64(xyz_err))
+    # self.pub_x_err.publish(Float64(xyzw_err))
+    # self.pub_x_err.publish(Float64(rpy_err))
+
+
+    # publish float arrays
+    # self.pub_array(self.pub_pos,  self.layout_pos,  pos_xyz)
+
+    # pub_cur_pos_xyz
+    # pub_tar_pos_xyz
+    # pub_cur_ori_xyzw
+    # pub_tar_ori_xyzw
+    # pub_cur_ori_rpy
+    # pub_tar_ori_rpy
+
+    # layout_cur_pos_xyz
+    # layout_tar_pos_xyz
+    # layout_cur_ori_xyzw
+    # layout_tar_ori_xyzw
+    # layout_cur_ori_rpy
+    # layout_tar_ori_rpy
+
+    #
+    # cur_pos_xyz
+    # tar_pos_xyz
+    # cur_ori_xyzw
+    # tar_ori_xyzw
+    # cur_ori_rpy
+    # tar_ori_rpy
+    self.pub_array(self.pub_cur_pos_xyz, self.layout_cur_pos_xyz, cur_pos_xyz)
+    self.pub_array(self.pub_tar_pos_xyz, self.layout_tar_pos_xyz, tar_pos_xyz)
+    self.pub_array(self.pub_xyz_err, self.layout_xyz_err, xyz_err)
+
+    if USE_RPY:
+      self.pub_array(self.pub_cur_ori_rpy, self.layout_cur_ori_rpy, cur_ori_rpy)
+      self.pub_array(self.pub_tar_ori_rpy, self.layout_tar_ori_rpy, tar_ori_rpy)
+      self.pub_array(self.pub_rpy_err, self.layout_rpy_err, rpy_err)
+    else:
+
+      self.pub_array(self.pub_cur_ori_xyzw, self.layout_cur_ori_xyzw, cur_ori_xyzw)
+      self.pub_array(self.pub_tar_ori_xyzw, self.layout_tar_ori_xyzw, tar_ori_xyzw)
+      self.pub_array(self.pub_xyzw_err, self.layout_xyzw_err, xyzw_err)
+
 
     return
+
+
+
+def euler_to_quat(roll, pitch, yaw):
+  """
+  Convert RPY (rad) -> quaternion [x,y,z,w]
+  ROS convention: quaternion is (x,y,z,w).
+  """
+  cy = math.cos(yaw * 0.5)
+  sy = math.sin(yaw * 0.5)
+  cp = math.cos(pitch * 0.5)
+  sp = math.sin(pitch * 0.5)
+  cr = math.cos(roll * 0.5)
+  sr = math.sin(roll * 0.5)
+
+  qw = cr * cp * cy + sr * sp * sy
+  qx = sr * cp * cy - cr * sp * sy
+  qy = cr * sp * cy + sr * cp * sy
+  qz = cr * cp * sy - sr * sp * cy
+  return [qx, qy, qz, qw]
+
 
 class waypoint_obj:
   def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
@@ -230,7 +332,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.KP = -.1
     self.KO = -.05
     self.dist_tol = .05 # 5 cm
-    self.rot_tol = 0.10 # ~6 degrees
+    self.rot_tol = 0.50 # ~30 degrees
 
 
 
@@ -270,10 +372,12 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self._limb.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
     return
 
+
   def get_velocity_command(self, x_tar, q_tar, dbgr):
 
     """Calculates q_dot based on a specific target."""
     cur_pose = self._limb.endpoint_pose()
+    x_tar = np.array(x_tar)
 
     # Current Position & Orientation
     x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
@@ -290,9 +394,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     print("q_cur: %s" % str(q_cur))
     print("q_tar: %s" % str(q_tar))
 
-
     # 1. Linear Error & Velocity
-    pos_err = np.array(x_tar) - x_cur
+    pos_err = x_tar - x_cur
     print("pos_err: %s" % str(pos_err))
     print("np.linalg.norm(pos_err): %s" % str(np.linalg.norm(pos_err)))
 
@@ -310,22 +413,48 @@ class waypoint_manipulation_manager(object): # waypoint manager
     print("pos_err: %s" % str(pos_err))
     v_lin = self.KP * pos_err
 
-    # 2. Angular Error & Velocity
+    # Precompute target quaternion + RPY for debug/reached checks
     q_tar_rot = Rotation.Quaternion(*q_tar)
+
     rpy_cur = np.array(q_cur.GetRPY())
     rpy_tar = np.array(q_tar_rot.GetRPY())
     rpy_err = rpy_tar - rpy_cur
     rpy_err = (rpy_err + np.pi) % (2 * np.pi) - np.pi  # wrap to [-pi, pi]
-    v_ang = self.KO * rpy_err
-    rpy_err_mag = np.linalg.norm(rpy_err)
-    pos_err_mag = np.linalg.norm(pos_err)
+
+    # Compute quaternion error for debug and/or control
+    # (target * current^-1) gives rotation that takes current -> target
+    q_err = q_tar_rot * q_cur.Inverse()
+
+    # Quaternion "angles"/magnitude (useful for debugging)
+    # PyKDL returns a Vector here, which numpy treats as dtype=object and breaks
+    # np.linalg.norm (AttributeError: 'Vector' object has no attribute 'sqrt').
+    # Cast to a plain float array first.
+    q_rot_kdl = q_err.GetRot()
+    q_rotvec = np.array([q_rot_kdl[0], q_rot_kdl[1], q_rot_kdl[2]], dtype=float)
+    q_err_angle = float(np.linalg.norm(q_rotvec))  # rad
+
+    # 2. Angular Error & Velocity
+    if USE_RPY:
+      v_ang = self.KO * rpy_err
+
+    else: # use_quat
+      v_ang = self.KO * q_rotvec
+
+    rpy_err_mag = float(np.linalg.norm(rpy_err))
+    pos_err_mag = float(np.linalg.norm(pos_err))
 
     print("rpy_cur: %s" % str(rpy_cur))
     print("rpy_tar: %s" % str(rpy_tar))
     print("rpy_err: %s" % str(rpy_err))
 
+    # Extra quaternion debug (angles + error)
+    print("q_err: %s" % str(q_err))
+    print("q_rotvec: %s" % str(q_rotvec))
+    print("q_err_angle (rad): %s" % str(q_err_angle))
+
     # 3. Check if target is reached
-    reached = np.linalg.norm(pos_err) < self.dist_tol and np.linalg.norm(rpy_err) < self.rot_tol
+    # Use RPY magnitude for thresholding (consistent, wrapped) even if controlling with quaternion
+    reached = (pos_err_mag < self.dist_tol) and (rpy_err_mag < self.rot_tol)
 
     # 4. Jacobian Math
     V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang[0], v_ang[1], v_ang[2]])
@@ -335,230 +464,13 @@ class waypoint_manipulation_manager(object): # waypoint manager
     print("q_dot: %s" % str(q_dot))
     print("reached: %s" % str(reached))
 
+    # NOTE: Your original publish call had a missing comma between q_err and rpy_tar.
+    dbgr.publish_nbg(pos_err_mag, rpy_err_mag,
+                    x_tar, x_cur, pos_err,
+                    q_tar, q_cur, q_err,
+                    rpy_tar, rpy_cur, rpy_err)
 
-    dbgr.publish_nbg(pos_err_mag, rpy_err_mag)
-    # pdb.set_trace()
     return q_dot, reached
-
-
-
-
-
-
-  # def exec_wp(self, waypoint):
-  #   hdr = Header(stamp=rospy.Time.now(), frame_id='base')
-  #   print("[0171]> exec_wp: %s" % waypoint.get("wp_name"))
-  #   xyz = waypoint.get("tcp_xyz", [0.0, 0.0, 0.0])
-  #   xyzw = waypoint.get("tcp_xyzw", [0.0, 0.0, 0.0, 1.0])
-  #   pose_stamped = PoseStamped(
-  #       header=hdr,
-  #       pose=Pose(
-  #           position=Point(x=xyz[0], y=xyz[1], z=xyz[2]),
-  #           orientation=Quaternion(x=xyzw[0], y=xyzw[1], z=xyzw[2], w=xyzw[3])
-  #       )
-  #   )
-  #   self.ikreq.pose_stamp = [pose_stamped]
-
-  #   try:
-  #       rospy.wait_for_service(self.ik_nodespace, 5.0)
-  #       resp = self.iksvc(self.ikreq)
-  #       IK_solValid = resp.isValid
-  #       if not IK_solValid:
-  #           print("INVALID POSE - No valid IK solution")
-  #           return False
-
-  #       limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-  #       self._limb.set_joint_position_speed(self._speed)
-  #       self._limb.move_to_joint_positions(limb_joints, timeout=20.0, threshold=self._accuracy)
-  #       return True
-
-  #   except (rospy.ServiceException, rospy.ROSException) as e:
-  #       print("Service call failed: %s" % e)
-  #       return False
-
-
-  # def exec_wp(self, waypoint):
-  #   """ Computes inverse kinematics for a given 6D pose """
-  #   print("[0204]> exec_wp: %s" % waypoint.get("wp_name"))
-  #   print("tcp_xyz: %s" % str(waypoint.get("tcp_xyz")))
-  #   print("tcp_xyzw: %s" % str(waypoint.get("tcp_xyzw")))
-  #   pdb.set_trace()
-
-  #   # create the ROS msg
-  #   hdr = Header(stamp=rospy.Time.now(), frame_id='base')
-  #   poses = {
-  #     'left': PoseStamped(
-  #       header=hdr,
-  #       pose=Pose(
-  #         position=Point(
-  #           x = waypoint.get("tcp_xyz")[0],
-  #           y = waypoint.get("tcp_xyz")[1],
-  #           z = waypoint.get("tcp_xyz")[2],
-  #         ),
-  #         orientation=Quaternion(
-  #           x = waypoint.get("tcp_xyzw")[0],
-  #           y = waypoint.get("tcp_xyzw")[1],
-  #           z = waypoint.get("tcp_xyzw")[2],
-  #           w = waypoint.get("tcp_xyzw")[3],
-  #         ),
-  #       ),
-  #     ),
-  #   }
-
-  #   print("ee pose: %s" % str(poses['left'].pose.position) )
-
-  #   # ---------------------------- move end-effector
-  #   # Prepare IK request with current joint seed.
-  #   self.ikreq.pose_stamp = [poses[limb]]
-  #   try:
-  #     cur_angles = self._limb.joint_angles()
-  #     seed = JointState()
-  #     seed.name = list(cur_angles.keys())
-  #     seed.position = [cur_angles[n] for n in seed.name]
-  #     self.ikreq.seed_mode = self.ikreq.SEED_CURRENT
-  #     self.ikreq.seed_angles = [seed]
-  #   except Exception as ex:
-  #     rospy.logwarn("Failed to build IK seed: %s", ex)
-  #   try:
-  #     rospy.wait_for_service(self.ik_nodespace, 5.0)
-  #     resp = self.iksvc(self.ikreq)
-  #     # print("try:")
-  #     # print(" IK resp: %s" % str(resp))
-  #     IK_jointangles_names = resp.joints[0].name
-  #     # pdb.set_trace()
-  #     IK_jointangles = resp.joints[0].position
-  #     IK_solValid = resp.isValid
-  #     # print("IK solution: joint names: %s" % str(IK_jointangles_names))
-  #     # print("IK solution: joint angles: %s" % str(IK_jointangles))
-  #     # print("IK solution: valid: %s" % str(IK_solValid))
-  #     # print("\n\nMove to: joint angles: %s" % str(IK_jointangles))
-  #     # Set joint position speed ratio for execution
-  #     self._limb.set_joint_position_speed(self._speed)
-  #     limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-  #     self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
-  #                                           threshold=self._accuracy)
-  #     print("MOVED???\n\n\n")
-  #     self._wait_for_position(np.asarray(waypoint.get("tcp_xyz"), dtype=float),
-  #                             pos_tol=0.01,
-  #                             timeout=5.0)
-  #     return True
-
-  #   except (rospy.ServiceException, rospy.ROSException), e: # type: ignore
-  #     rospy.logerr("Service call failed: %s" % (e,)) # type: ignore
-  #     print("except: %s", e) # type: ignore
-  #     print("except: %s", rospy.ServiceException)
-  #     print("except: %s", rospy.ROSException)
-  #     # fall through to joint-angle fallback below
-
-  #   # Check if result valid, and type of seed ultimately used to get solution
-  #   # convert rospy's string representation of uint8[]'s to int's
-  #   resp_seeds = struct.unpack('<%dB' % len(resp.result_type), resp.result_type)
-  #   if (resp_seeds[0] != resp.RESULT_INVALID):
-  #     print("IK valid: ") # %s" % str(IK_solValid))
-  #     seed_str = {
-  #                 self.ikreq.SEED_USER: 'User Provided Seed',
-  #                 self.ikreq.SEED_CURRENT: 'Current Joint Angles',
-  #                 self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
-  #                 }.get(resp_seeds[0], 'None')
-  #     print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
-  #           (seed_str,))
-  #     limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-  #     # print("\nIK Joint Solution:\n %s", limb_joints)
-  #     print("------------------")
-  #     return True
-  #   else:
-  #     print("INVALID POSE - No Valid Joint Solution Found.")
-  #     # Fall back to recorded joint angles if present.
-  #     ja = waypoint.get("joint_angles")
-  #     ja_labels = waypoint.get("jointangle_labels", jointangle_labels)
-  #     if ja is not None:
-  #       try:
-  #         self._limb.set_joint_position_speed(self._speed)
-  #         self._limb.move_to_joint_positions(dict(zip(ja_labels, ja)),
-  #                                            timeout=20.0,
-  #                                            threshold=self._accuracy)
-  #         rospy.loginfo("[exec_wp] Fallback to recorded joint_angles succeeded.")
-  #         self._wait_for_position(np.asarray(waypoint.get("tcp_xyz"), dtype=float),
-  #                                 pos_tol=0.01,
-  #                                 timeout=5.0)
-  #         return True
-  #       except Exception as ex:
-  #         rospy.logwarn("[exec_wp] Fallback joint move failed: %s", ex)
-  #   return False
-  #   # end of exec_wp()
-
-  # def mov_to_wp_jacobian(self, wp):
-
-
-    # # Get command and status
-    # q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"))
-
-    # if reached:
-    #     rospy.loginfo("Waypoint %d Reached!", wp.get("wp_name"))
-    #     self.current_wp_idx += 1
-    #     if self.current_wp_idx >= len(self.waypoints):
-    #         break
-    #     continue
-
-    # # Apply Command
-    # joint_names = self.limb.joint_names()
-    # self.limb.set_joint_velocities(dict(zip(joint_names, q_dot)))
-
-    # rate.sleep()
-
-
-  # def mov_jvel_gem(self, mov_speed, wp, accuracy):
-
-  #   # Gains for Linear (k_p) and Angular (k_o)
-  #   GAIN_Kp = 1.5
-  #   GAIN_Ko = 1.0
-
-  #   # TARGET: Position [x,y,z] and Orientation [x,y,z,w]
-  #   target_pos = np.array(wp.get("tcp_xyz"))
-  #   target_ori = self.bax_kdl.Rotation.Quaternion(wp.get("tcp_xyzw")[0], wp.get("tcp_xyzw")[1], wp.get("tcp_xyzw")[2], wp.get("tcp_xyzw")[3])
-  #   # 1. Get current state
-  #   cur_pose = self._limb.endpoint_pose()
-  #   x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
-  #   # Current orientation as KDL Rotation
-  #   q_cur = self.bax_kdl.Rotation.Quaternion(cur_pose['orientation'].x,
-  #                                     cur_pose['orientation'].y,
-  #                                     cur_pose['orientation'].z,
-  #                                     cur_pose['orientation'].w)
-
-  #   # 2. Linear Velocity: v = kp * (target - current)
-  #   v_lin = GAIN_Kp * (target_pos - x_cur)
-
-  #   # 3. Angular Velocity: Use the quaternion error method
-  #   # Error = Target * Inverse(Current)
-  #   q_err = target_ori * q_cur.Inverse()
-
-  #   # Extract axis-angle error (Rotation Vector)
-  #   # GetRot() returns a Vector with direction=axis and norm=angle
-  #   v_ang = GAIN_Ko * q_err.GetRot()
-
-  #   # 4. Combine into 6D Task Velocity V = [v_x, v_y, v_z, w_x, w_y, w_z]
-  #   V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang.x(), v_ang.y(), v_ang.z()])
-
-  #   # 5. Full Jacobian (6x7)
-  #   J = self.bax_kdl.jacobian()
-
-  #   # 6. Solve: q' = J_inv * V
-  #   J_inv = np.linalg.pinv(J)
-  #   q_dot = np.dot(J_inv, V)
-
-  #   # 7. Command Joints
-  #   joint_names = self._limb.joint_names()
-  #   cmd = dict(zip(joint_names, q_dot))
-  #   self._limb.set_joint_velocities(cmd)
-
-  #   return
-
-
-
-
-
-
-
 
 
 
