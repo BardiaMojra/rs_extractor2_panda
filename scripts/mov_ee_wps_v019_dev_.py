@@ -149,20 +149,20 @@ class debug_publisher(object):
     self.pub_cur_pos_xyz  = rospy.Publisher('/debug/cur_pos_xyz', Float64MultiArray, queue_size=10)
     self.pub_tar_pos_xyz  = rospy.Publisher('/debug/tar_pos_xyz', Float64MultiArray, queue_size=10)
     self.pub_xyz_err      = rospy.Publisher('/debug/xyz_err', Float64MultiArray, queue_size=10)
-    if USE_RPY:
+    # if USE_RPY:
       # rqt_plot  /debug/cur_ori_rpy/data[0]/ /debug/cur_ori_rpy/data[1] /debug/cur_ori_rpy/data[2]
       #           /debug/tar_ori_rpy/data[0] /debug/tar_ori_rpy/data[1] /debug/tar_ori_rpy/data[2]
       #           /debug/rpy_err/data[0] /debug/rpy_err/data[1] /debug/rpy_err/data[2]
-      self.pub_cur_ori_rpy  = rospy.Publisher('/debug/cur_ori_rpy', Float64MultiArray, queue_size=10)
-      self.pub_tar_ori_rpy  = rospy.Publisher('/debug/tar_ori_rpy', Float64MultiArray, queue_size=10)
-      self.pub_rpy_err      = rospy.Publisher('/debug/rpy_err', Float64MultiArray, queue_size=10)
-    else:
+    self.pub_cur_ori_rpy  = rospy.Publisher('/debug/cur_ori_rpy', Float64MultiArray, queue_size=10)
+    self.pub_tar_ori_rpy  = rospy.Publisher('/debug/tar_ori_rpy', Float64MultiArray, queue_size=10)
+    self.pub_rpy_err      = rospy.Publisher('/debug/rpy_err', Float64MultiArray, queue_size=10)
+    # else:
       # rqt_plot  /debug/cur_ori_xyzw/data[0]/ /debug/cur_ori_xyzw/data[1] /debug/cur_ori_xyzw/data[2]
       #           /debug/tar_ori_xyzw/data[0] /debug/tar_ori_xyzw/data[1] /debug/tar_ori_xyzw/data[2]
       #           /debug/xyzw_err/data[0] /debug/xyzw_err/data[1] /debug/xyzw_err/data[2]
-      self.pub_cur_ori_xyzw = rospy.Publisher('/debug/cur_ori_xyzw', Float64MultiArray, queue_size=10)
-      self.pub_tar_ori_xyzw = rospy.Publisher('/debug/tar_ori_xyzw', Float64MultiArray, queue_size=10)
-      self.pub_xyzw_err     = rospy.Publisher('/debug/xyzw_err', Float64MultiArray, queue_size=10)
+    self.pub_cur_ori_rot = rospy.Publisher('/debug/cur_ori_rot', Float64MultiArray, queue_size=10)
+    self.pub_tar_ori_rot = rospy.Publisher('/debug/tar_ori_rot', Float64MultiArray, queue_size=10)
+    self.pub_rot_err     = rospy.Publisher('/debug/rot_err', Float64MultiArray, queue_size=10)
 
 
     self.rate_hz = rospy.get_param('~rate_hz', 50.0)
@@ -174,18 +174,19 @@ class debug_publisher(object):
     # self.layout_quat = self.make_layout("xyzw", 4)
     # self.layout_rpy  = self.make_layout("rpy", 3)
 
-    self.layout_cur_pos_xyz  = self.make_layout("xyz", 3)
-    self.layout_tar_pos_xyz  = self.make_layout("xyz", 3)
-    self.layout_xyz_err      = self.make_layout("xyz", 3)
+    self.layout_cur_tcp_xyz  = self.make_layout("xyz", 3)
+    self.layout_tar_tcp_xyz  = self.make_layout("xyz", 3)
+    self.layout_err_tcp_xyz      = self.make_layout("xyz", 3)
 
-    if USE_RPY:
-      self.layout_cur_ori_rpy  = self.make_layout("rpy", 3)
-      self.layout_tar_ori_rpy  = self.make_layout("rpy", 3)
-      self.layout_rpy_err  = self.make_layout("rpy", 3)
-    else:
-      self.layout_cur_ori_xyzw = self.make_layout("xyzw", 4)
-      self.layout_tar_ori_xyzw = self.make_layout("xyzw", 4)
-      self.layout_xyzw_err = self.make_layout("xyzw", 4)
+    # if USE_RPY:
+    self.layout_cur_tcp_rpy  = self.make_layout("rpy", 3)
+    self.layout_tar_tcp_rpy  = self.make_layout("rpy", 3)
+    self.layout_err_tcp_rpy  = self.make_layout("rpy", 3)
+    # else:
+    # Use quaternions (x,y,z,w) for rotation debug topics
+    self.layout_cur_tcp_rot = self.make_layout("quat", 4)
+    self.layout_tar_tcp_rot = self.make_layout("quat", 4)
+    self.layout_err_tcp_rot = self.make_layout("quat", 4)
 
     # return
 
@@ -207,7 +208,7 @@ class debug_publisher(object):
 
   def publish_nbg(self, x_err_mag, q_err_mag,
                         cur_pos_xyz, tar_pos_xyz, xyz_err,
-                        cur_ori_xyzw, tar_ori_xyzw, xyzw_err,
+                        cur_ori_rot, tar_ori_rot, rot_err,
                         cur_ori_rpy, tar_ori_rpy, rpy_err):
 
     # publish floats
@@ -221,21 +222,36 @@ class debug_publisher(object):
 
 
     # publish float arrays
-    # self.pub_array(self.pub_pos,  self.layout_pos,  pos_xyz)
+    # # example> self.pub_array(self.pub_pos,  self.layout_pos,  pos_xyz)
 
-    self.pub_array(self.pub_cur_pos_xyz, self.layout_cur_pos_xyz, cur_pos_xyz)
-    self.pub_array(self.pub_tar_pos_xyz, self.layout_tar_pos_xyz, tar_pos_xyz)
-    self.pub_array(self.pub_xyz_err, self.layout_xyz_err, xyz_err)
 
-    if USE_RPY:
-      self.pub_array(self.pub_cur_ori_rpy, self.layout_cur_ori_rpy, cur_ori_rpy)
-      self.pub_array(self.pub_tar_ori_rpy, self.layout_tar_ori_rpy, tar_ori_rpy)
-      self.pub_array(self.pub_rpy_err, self.layout_rpy_err, rpy_err)
-    else:
 
-      self.pub_array(self.pub_cur_ori_xyzw, self.layout_cur_ori_xyzw, cur_ori_xyzw)
-      self.pub_array(self.pub_tar_ori_xyzw, self.layout_tar_ori_xyzw, tar_ori_xyzw)
-      self.pub_array(self.pub_xyzw_err, self.layout_xyzw_err, xyzw_err)
+    # print("[ln:226]> cur_pos_xyz: %s" % str(cur_pos_xyz))
+    # print("[ln:227]> tar_pos_xyz: %s" % str(tar_pos_xyz))
+    # print("[ln:228]> xyz_err: %s" % str(xyz_err))
+
+    # print("[ln:229]> cur_ori_xyzw: %s" % str(cur_ori_xyzw))
+    # print("[ln:230]> tar_ori_xyzw: %s" % str(tar_ori_xyzw))
+    # print("[ln:231]> xyzw_err: %s" % str(xyzw_err))
+
+    # print("[ln:232]> cur_ori_rpy: %s" % str(cur_ori_rpy))
+    # print("[ln:233]> tar_ori_rpy: %s" % str(tar_ori_rpy))
+    # print("[ln:234]> rpy_err: %s" % str(rpy_err))
+    # pdb.set_trace()
+
+    self.pub_array(self.pub_cur_pos_xyz, self.layout_cur_tcp_xyz, cur_pos_xyz)
+    self.pub_array(self.pub_tar_pos_xyz, self.layout_tar_tcp_xyz, tar_pos_xyz)
+    self.pub_array(self.pub_xyz_err, self.layout_err_tcp_xyz, xyz_err)
+
+    # if USE_RPY:
+    self.pub_array(self.pub_cur_ori_rpy, self.layout_cur_tcp_rpy, cur_ori_rpy)
+    self.pub_array(self.pub_tar_ori_rpy, self.layout_tar_tcp_rpy, tar_ori_rpy)
+    self.pub_array(self.pub_rpy_err, self.layout_err_tcp_rpy, rpy_err)
+    # else:
+
+    self.pub_array(self.pub_cur_ori_rot, self.layout_cur_tcp_rot, cur_ori_rot)
+    self.pub_array(self.pub_tar_ori_rot, self.layout_tar_tcp_rot, tar_ori_rot)
+    self.pub_array(self.pub_rot_err, self.layout_err_tcp_rot, rot_err)
 
 
     return
@@ -308,8 +324,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-    self.KP = -.1
-    self.KO = -.05
+    self.KP = 0.1
+    self.KO = 0.05
     self.dist_tol = .05 # 5 cm
     self.rot_tol = 0.50 # ~30 degrees
 
@@ -352,7 +368,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     return
 
 
-  def get_velocity_command(self, x_tar, q_tar, dbgr):
+  def get_velocity_command(self, x_tar, rot_tar, dbgr):
 
     """Calculates q_dot based on a specific target."""
     cur_pose = self._limb.endpoint_pose()
@@ -371,7 +387,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     print("x_dis (m): %s" % str(np.linalg.norm(x_cur - x_tar)))
 
     print("q_cur: %s" % str(q_cur))
-    print("q_tar: %s" % str(q_tar))
+    print("q_tar: %s" % str(rot_tar))
 
     # 1. Linear Error & Velocity
     pos_err = x_tar - x_cur
@@ -380,20 +396,20 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     dist = .1 # 10 cm
     # pos_err = pos_err / np.linalg.norm(pos_err) * dist
-    # pos_dir = np.array([ 1.0, 0.0, 0.0]) # +x
+    pos_dir = np.array([ 1.0, 0.0, 0.0]) # +x
     # pos_dir = np.array([-1.0, 0.0, 0.0]) # -x
     # pos_dir = np.array([ 0.0, 1.0, 0.0]) # +y
     # pos_dir = np.array([ 0.0,-1.0, 0.0]) # -y
     # pos_dir = np.array([ 0.0, 0.0, 1.0]) # +z
     # pos_dir = np.array([ 0.0, 0.0,-1.0]) # -z
     # print("pos_dir: %s" % str(pos_dir))
-    # pos_err = pos_dir * dist
+    pos_err = pos_dir * dist
 
     print("pos_err: %s" % str(pos_err))
     v_lin = self.KP * pos_err
 
     # Precompute target quaternion + RPY for debug/reached checks
-    q_tar_rot = Rotation.Quaternion(*q_tar)
+    q_tar_rot = Rotation.Quaternion(*rot_tar)
 
     rpy_cur = np.array(q_cur.GetRPY())
     rpy_tar = np.array(q_tar_rot.GetRPY())
@@ -442,12 +458,22 @@ class waypoint_manipulation_manager(object): # waypoint manager
     q_dot = np.clip(q_dot, -0.8, 0.8)
     print("q_dot: %s" % str(q_dot))
     print("reached: %s" % str(reached))
+    print("\n\n")
 
     # NOTE: Your original publish call had a missing comma between q_err and rpy_tar.
-    dbgr.publish_nbg(pos_err_mag, rpy_err_mag,
-                    x_tar, x_cur, pos_err,
-                    q_tar, q_cur, q_err,
-                    rpy_tar, rpy_cur, rpy_err)
+    dbgr.publish_nbg(
+      pos_err_mag,
+      q_err_angle,
+      x_cur.tolist(),
+      x_tar.tolist(),
+      pos_err.tolist(),
+      list(q_cur.GetQuaternion()),
+      list(rot_tar),
+      list(q_err.GetQuaternion()),
+      rpy_cur.tolist(),
+      rpy_tar.tolist(),
+      rpy_err.tolist()
+    )
 
     return q_dot, reached
 
