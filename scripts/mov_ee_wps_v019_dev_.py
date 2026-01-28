@@ -223,27 +223,6 @@ class debug_publisher(object):
     # publish float arrays
     # self.pub_array(self.pub_pos,  self.layout_pos,  pos_xyz)
 
-    # pub_cur_pos_xyz
-    # pub_tar_pos_xyz
-    # pub_cur_ori_xyzw
-    # pub_tar_ori_xyzw
-    # pub_cur_ori_rpy
-    # pub_tar_ori_rpy
-
-    # layout_cur_pos_xyz
-    # layout_tar_pos_xyz
-    # layout_cur_ori_xyzw
-    # layout_tar_ori_xyzw
-    # layout_cur_ori_rpy
-    # layout_tar_ori_rpy
-
-    #
-    # cur_pos_xyz
-    # tar_pos_xyz
-    # cur_ori_xyzw
-    # tar_ori_xyzw
-    # cur_ori_rpy
-    # tar_ori_rpy
     self.pub_array(self.pub_cur_pos_xyz, self.layout_cur_pos_xyz, cur_pos_xyz)
     self.pub_array(self.pub_tar_pos_xyz, self.layout_tar_pos_xyz, tar_pos_xyz)
     self.pub_array(self.pub_xyz_err, self.layout_xyz_err, xyz_err)
