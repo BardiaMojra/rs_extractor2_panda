@@ -104,11 +104,23 @@ script_name = os.path.basename(__file__)
 # HELPERS
 # ---------------------------------------------------------------------------
 
+# Stored waypoint order (matches the YAML files).
 jointangle_labels = [
     'left_e0',
     'left_e1',
     'left_s0',
     'left_s1',
+    'left_w0',
+    'left_w1',
+    'left_w2'
+]
+
+# Robot order (what the Baxter interfaces expect).
+jointangle_labels_robot = [
+    'left_s0',
+    'left_s1',
+    'left_e0',
+    'left_e1',
     'left_w0',
     'left_w1',
     'left_w2'
@@ -126,6 +138,17 @@ RESET   = "\033[0m"
 BOLD    = "\033[1m"
 
 #print BOLD + GREEN + "Success!" + RESET
+
+def reorder_joint_angles(joint_angles, from_labels, to_labels):
+  """
+  Map a list of joint angles from one ordering to another.
+  Keeps data and labels in sync when config order differs from robot order.
+  """
+  if len(from_labels) != len(joint_angles):
+    raise ValueError("Joint angle count (%d) does not match labels (%d)" %
+                     (len(joint_angles), len(from_labels)))
+  angle_map = dict(zip(from_labels, joint_angles))
+  return [angle_map[name] for name in to_labels]
 
 class debug_publisher(object):
   def __init__(self):
@@ -160,9 +183,9 @@ class debug_publisher(object):
       # rqt_plot  /debug/cur_ori_xyzw/data[0]/ /debug/cur_ori_xyzw/data[1] /debug/cur_ori_xyzw/data[2]
       #           /debug/tar_ori_xyzw/data[0] /debug/tar_ori_xyzw/data[1] /debug/tar_ori_xyzw/data[2]
       #           /debug/xyzw_err/data[0] /debug/xyzw_err/data[1] /debug/xyzw_err/data[2]
-    self.pub_cur_ori_rot = rospy.Publisher('/debug/cur_ori_rot', Float64MultiArray, queue_size=10)
-    self.pub_tar_ori_rot = rospy.Publisher('/debug/tar_ori_rot', Float64MultiArray, queue_size=10)
-    self.pub_rot_err     = rospy.Publisher('/debug/rot_err', Float64MultiArray, queue_size=10)
+    self.pub_cur_ori_xyzw = rospy.Publisher('/debug/cur_ori_xyzw', Float64MultiArray, queue_size=10)
+    self.pub_tar_ori_xyzw = rospy.Publisher('/debug/tar_ori_xyzw', Float64MultiArray, queue_size=10)
+    self.pub_xyzw_err     = rospy.Publisher('/debug/xyzw_err', Float64MultiArray, queue_size=10)
 
 
     self.rate_hz = rospy.get_param('~rate_hz', 50.0)
@@ -184,9 +207,9 @@ class debug_publisher(object):
     self.layout_err_tcp_rpy  = self.make_layout("rpy", 3)
     # else:
     # Use quaternions (x,y,z,w) for rotation debug topics
-    self.layout_cur_tcp_rot = self.make_layout("quat", 4)
-    self.layout_tar_tcp_rot = self.make_layout("quat", 4)
-    self.layout_err_tcp_rot = self.make_layout("quat", 4)
+    self.layout_cur_tcp_xyzw = self.make_layout("quat", 4)
+    self.layout_tar_tcp_xyzw = self.make_layout("quat", 4)
+    self.layout_err_tcp_xyzw = self.make_layout("quat", 4)
 
     # return
 
@@ -208,7 +231,7 @@ class debug_publisher(object):
 
   def publish_nbg(self, x_err_mag, q_err_mag,
                         cur_pos_xyz, tar_pos_xyz, xyz_err,
-                        cur_ori_rot, tar_ori_rot, rot_err,
+                        cur_ori_xyzw, tar_ori_xyzw, xyzw_err,
                         cur_ori_rpy, tar_ori_rpy, rpy_err):
 
     # publish floats
@@ -249,32 +272,32 @@ class debug_publisher(object):
     self.pub_array(self.pub_rpy_err, self.layout_err_tcp_rpy, rpy_err)
     # else:
 
-    self.pub_array(self.pub_cur_ori_rot, self.layout_cur_tcp_rot, cur_ori_rot)
-    self.pub_array(self.pub_tar_ori_rot, self.layout_tar_tcp_rot, tar_ori_rot)
-    self.pub_array(self.pub_rot_err, self.layout_err_tcp_rot, rot_err)
+    self.pub_array(self.pub_cur_ori_xyzw, self.layout_cur_tcp_xyzw, cur_ori_xyzw)
+    self.pub_array(self.pub_tar_ori_xyzw, self.layout_tar_tcp_xyzw, tar_ori_xyzw)
+    self.pub_array(self.pub_xyzw_err, self.layout_err_tcp_xyzw, xyzw_err)
 
 
     return
 
 
 
-def euler_to_quat(roll, pitch, yaw):
-  """
-  Convert RPY (rad) -> quaternion [x,y,z,w]
-  ROS convention: quaternion is (x,y,z,w).
-  """
-  cy = math.cos(yaw * 0.5)
-  sy = math.sin(yaw * 0.5)
-  cp = math.cos(pitch * 0.5)
-  sp = math.sin(pitch * 0.5)
-  cr = math.cos(roll * 0.5)
-  sr = math.sin(roll * 0.5)
+# def euler_to_quat(roll, pitch, yaw):
+#   """
+#   Convert RPY (rad) -> quaternion [x,y,z,w]
+#   ROS convention: quaternion is (x,y,z,w).
+#   """
+#   cy = math.cos(yaw * 0.5)
+#   sy = math.sin(yaw * 0.5)
+#   cp = math.cos(pitch * 0.5)
+#   sp = math.sin(pitch * 0.5)
+#   cr = math.cos(roll * 0.5)
+#   sr = math.sin(roll * 0.5)
 
-  qw = cr * cp * cy + sr * sp * sy
-  qx = sr * cp * cy - cr * sp * sy
-  qy = cr * sp * cy + sr * cp * sy
-  qz = cr * cp * sy - sr * sp * cy
-  return [qx, qy, qz, qw]
+#   qw = cr * cp * cy + sr * sp * sy
+#   qx = sr * cp * cy - cr * sp * sy
+#   qy = cr * sp * cy + sr * cp * sy
+#   qz = cr * cp * sy - sr * sp * cy
+#   return [qx, qy, qz, qw]
 
 
 class waypoint_obj:
@@ -313,6 +336,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # Jacobian helper for velocity control.
     self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
+    # Cache joint order Baxter expects (s0, s1, e0, e1, w0, w1, w2).
+    self._joint_names = list(getattr(self.bax_kdl, "_joint_names", self._limb.joint_names()))
 
     # -----------------------------  Create Navigator I/O
     self._navigator_io = baxter_interface.Navigator(self._arm)
@@ -324,8 +349,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
 
-    self.KP = 0.1
-    self.KO = 0.05
+    # Mixed-space gains (scaled again by mov_speed inside get_velocity_command).
+    self.KP = 0.3   # position gain
+    self.KO = 0.1   # orientation gain
     self.dist_tol = .05 # 5 cm
     self.rot_tol = 0.50 # ~30 degrees
 
@@ -333,20 +359,16 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
 
   def mov_jvel_gem(self, wp, dbgr):
-
     rate = rospy.Rate(100)
-    joint_names = list(getattr(self.bax_kdl, "_joint_names", self._limb.joint_names()))
+    joint_names = self._joint_names
     # rospy.loginfo("Starting Waypoint Mission...")
     rospy.loginfo("[mspace mover]> move to waypoint: %s" % wp.get("wp_name"))
-
     reached = False
     while not rospy.is_shutdown() and not reached:
       # Get command and status
       q_dot, reached = self.get_velocity_command(wp.get("tcp_xyz"), wp.get("tcp_xyzw"), dbgr)
-
       if reached:
         rospy.loginfo("Waypoint reached! $", wp.get("wp_name") )
-
         break
 
       print("joint names(rob): %s" % str(joint_names))
@@ -368,52 +390,70 @@ class waypoint_manipulation_manager(object): # waypoint manager
     return
 
 
-  def get_velocity_command(self, x_tar, rot_tar, dbgr):
+  def get_velocity_command(self, tar_xyz, tar_xyzw, dbgr):
+    tar_xyz = np.array(tar_xyz)
+    tar_xyzw = np.array(tar_xyzw)
+    tar_rotm = Rotation.Quaternion(tar_xyzw[0],
+                                   tar_xyzw[1],
+                                   tar_xyzw[2],
+                                   tar_xyzw[3])
+    print("[get_velocity_command]>")
+    print("[0377]> tar_xyz.shape: %s" % str(tar_xyz.shape))
+    print("[0378]> tar_xyz: %s" % str(tar_xyz))
+    print("[0379]> tar_xyzw.shape: %s" % str(tar_xyzw.shape))
+    print("[0381]> tar_xyzw: %s" % str(tar_xyzw))
+    # print("\n\n")
 
     """Calculates q_dot based on a specific target."""
-    cur_pose = self._limb.endpoint_pose()
-    x_tar = np.array(x_tar)
-
     # Current Position & Orientation
-    x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
-    q_cur = Rotation.Quaternion(cur_pose['orientation'].x,
-                                cur_pose['orientation'].y,
-                                cur_pose['orientation'].z,
-                                cur_pose['orientation'].w)
+    cur_pose = self._limb.endpoint_pose()
+    cur_xyz = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
+    cur_rotm = Rotation.Quaternion(cur_pose['orientation'].x,
+                                  cur_pose['orientation'].y,
+                                  cur_pose['orientation'].z,
+                                  cur_pose['orientation'].w)
+    # pdb.set_trace()
+    print("[0395]> cur_xyz.shape: %s" % str(cur_xyz.shape))
+    print("[0396]> cur_xyz: %s" % str(cur_xyz))
+    # print("[0397]> cur_xyzw.shape: %s" % str(cur_rotm.GetQuaternion()))
+    print("[0398]> cur_xyzw: %s" % str(cur_rotm.GetQuaternion()))
+    # print("\n\n")
 
-    print("x_cur: %s" % str(x_cur))
-    print("x_tar: %s" % str(x_tar))
-    print("x_err: %s" % str(x_cur - x_tar))
-    print("x_dis (m): %s" % str(np.linalg.norm(x_cur - x_tar)))
+    # pdb.set_trace()
 
-    print("q_cur: %s" % str(q_cur))
-    print("q_tar: %s" % str(rot_tar))
+    print("x_err: %s" % str(cur_xyz - tar_xyz))
+    print("x_dis (m): %s" % str(np.linalg.norm(cur_xyz - tar_xyz)))
 
     # 1. Linear Error & Velocity
-    pos_err = x_tar - x_cur
-    print("pos_err: %s" % str(pos_err))
-    print("np.linalg.norm(pos_err): %s" % str(np.linalg.norm(pos_err)))
-    print("pos_err.shape: %s" % str(pos_err.shape))
+    err_xyz = tar_xyz - cur_xyz
+    dist_xyz = np.linalg.norm(err_xyz)
+    print("dist_xyz: %s" % str(dist_xyz))
+    print("err_xyz: %s" % str(err_xyz))
+    print("err_xyz.shape: %s" % str(err_xyz.shape))
 
-    dist = .1 # 10 cm
+    # dist = .1 # 10 cm
     # pos_err = pos_err / np.linalg.norm(pos_err) * dist
-    pos_dir = np.array([ 1.0, 0.0, 0.0]) # +x
+    # pos_dir = np.array([ 1.0, 0.0, 0.0]) # +x
     # pos_dir = np.array([-1.0, 0.0, 0.0]) # -x
     # pos_dir = np.array([ 0.0, 1.0, 0.0]) # +y
     # pos_dir = np.array([ 0.0,-1.0, 0.0]) # -y
     # pos_dir = np.array([ 0.0, 0.0, 1.0]) # +z
     # pos_dir = np.array([ 0.0, 0.0,-1.0]) # -z
     # print("pos_dir: %s" % str(pos_dir))
-    pos_err = pos_dir * dist
+    # err_xyz = pos_dir * dist
 
-    print("pos_err: %s" % str(pos_err))
-    v_lin = self.KP * pos_err
+    print("err_xyz: %s" % str(err_xyz))
+    # Scale by configured speed so the arm visibly moves toward the target.
+    v_lin = self._speed * self.KP * err_xyz
+    print("v_lin: %s" % str(v_lin))
+    print("v_lin.shape: %s" % str(v_lin.shape))
+
 
     # Precompute target quaternion + RPY for debug/reached checks
-    q_tar_rot = Rotation.Quaternion(*rot_tar)
+    tar_rotm = Rotation.Quaternion(*tar_xyzw)
 
-    rpy_cur = np.array(q_cur.GetRPY())
-    rpy_tar = np.array(q_tar_rot.GetRPY())
+    rpy_cur = np.array(cur_rotm.GetRPY())
+    rpy_tar = np.array(tar_rotm.GetRPY())
     rpy_err = rpy_tar - rpy_cur
     rpy_err = (rpy_err + np.pi) % (2 * np.pi) - np.pi  # wrap to [-pi, pi]
 
@@ -422,45 +462,71 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # Compute quaternion error for debug and/or control
     # (target * current^-1) gives rotation that takes current -> target
-    q_err = q_tar_rot * q_cur.Inverse()
+    err_rotm = tar_rotm * cur_rotm.Inverse()
 
     # Quaternion "angles"/magnitude (useful for debugging)
     # PyKDL returns a Vector here, which numpy treats as dtype=object and breaks
     # np.linalg.norm (AttributeError: 'Vector' object has no attribute 'sqrt').
     # Cast to a plain float array first.
-    q_rot_kdl = q_err.GetRot()
-    q_rotvec = np.array([q_rot_kdl[0], q_rot_kdl[1], q_rot_kdl[2]], dtype=float)
-    print("q_rotvec.shape: %s" % str(q_rotvec.shape))
-    q_err_angle = float(np.linalg.norm(q_rotvec))  # rad
+    err_rotv = err_rotm.GetRot()
+    err_rotv = np.array([err_rotv[0], err_rotv[1], err_rotv[2]], dtype=float)
+    print("err_rotv.shape: %s" % str(err_rotv.shape))
+    err_rotv_rad = float(np.linalg.norm(err_rotv))  # rad
+
+    print("err_rotv: %s" % str(err_rotv))
+    print("err_rotv_rad: %s" % str(err_rotv_rad))
+
 
     # 2. Angular Error & Velocity
     if USE_RPY:
-      v_ang = self.KO * rpy_err
+      v_ang = self._speed * self.KO * rpy_err
 
     else: # use_quat
-      v_ang = self.KO * q_rotvec
+      v_ang = self._speed * self.KO * err_rotv
 
     rpy_err_mag = float(np.linalg.norm(rpy_err))
-    pos_err_mag = float(np.linalg.norm(pos_err))
+    pos_err_mag = float(np.linalg.norm(err_xyz))
 
-    print("rpy_cur: %s" % str(rpy_cur))
-    print("rpy_tar: %s" % str(rpy_tar))
-    print("rpy_err: %s" % str(rpy_err))
+    print("v_ang: %s" % str(v_ang))
+    print("v_ang.shape: %s" % str(v_ang.shape))
+    print("pos_err_mag: %s" % str(pos_err_mag))
+    print("rpy_err_mag: %s" % str(rpy_err_mag))
+
+
+
+    # 2. Choose control mode (translation first, then orientation)
+    V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang[0], v_ang[1], v_ang[2]])
+    pos_only_thresh = 0.05  # [m] use pure translational control until this close
+    lambda_dls = 0.05       # damping for pseudo-inverse
+
+    J_full = self.bax_kdl.jacobian(self._limb.joint_angles())
+    q_dot = None
+
+    if dist_xyz > pos_only_thresh:
+      # Translation-only: 3x7 pseudo-inverse with damping.
+      J_lin = np.asarray(J_full)[0:3, :]
+      J_lin_J_linT = np.dot(J_lin, J_lin.T)
+      q_dot = np.dot(J_lin.T, np.linalg.solve(J_lin_J_linT + (lambda_dls ** 2) * np.eye(3), v_lin))
+    else:
+      # Full 6D with orientation (weighted toward position).
+      W = np.diag([1.0, 1.0, 1.0, 0.3, 0.3, 0.3])
+      JW = np.dot(W, np.asarray(J_full))
+      VW = np.dot(W, V)
+      JW_JW_T = np.dot(JW, JW.T)
+      q_dot = np.dot(JW.T, np.linalg.solve(JW_JW_T + (lambda_dls ** 2) * np.eye(6), VW))
+
+    q_dot = np.asarray(q_dot, dtype=float).reshape(-1)
+    q_dot = np.clip(q_dot, -0.8, 0.8)
 
     # Extra quaternion debug (angles + error)
-    print("q_err: %s" % str(q_err))
-    print("q_rotvec: %s" % str(q_rotvec))
-    print("q_err_angle (rad): %s" % str(q_err_angle))
+    # print("q_err: %s" % str(err_rotm))
+    # print("q_rotvec: %s" % str(err_rotv))
+    # print("q_err_angle (rad): %s" % str(err_rotv_rad))
 
     # 3. Check if target is reached
     # Use RPY magnitude for thresholding (consistent, wrapped) even if controlling with quaternion
     reached = (pos_err_mag < self.dist_tol) and (rpy_err_mag < self.rot_tol)
 
-    # 4. Jacobian Math
-    V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang[0], v_ang[1], v_ang[2]])
-    J = self.bax_kdl.jacobian(self._limb.joint_angles())
-    q_dot = np.dot(np.linalg.pinv(J), V)
-    q_dot = np.clip(q_dot, -0.8, 0.8)
     print("q_dot: %s" % str(q_dot))
     print("reached: %s" % str(reached))
     print("\n\n")
@@ -468,13 +534,13 @@ class waypoint_manipulation_manager(object): # waypoint manager
     # NOTE: Your original publish call had a missing comma between q_err and rpy_tar.
     dbgr.publish_nbg(
       pos_err_mag,
-      q_err_angle,
-      x_cur.tolist(),
-      x_tar.tolist(),
-      pos_err.tolist(),
-      list(q_cur.GetQuaternion()),
-      list(rot_tar),
-      list(q_err.GetQuaternion()),
+      err_rotv_rad,
+      cur_xyz.tolist(),
+      tar_xyz.tolist(),
+      err_xyz.tolist(),
+      list(cur_rotm.GetQuaternion()),
+      list(tar_rotm.GetQuaternion()),
+      list(err_rotm.GetQuaternion()),
       rpy_cur.tolist(),
       rpy_tar.tolist(),
       rpy_err.tolist()
@@ -589,7 +655,11 @@ class Test_Config:
     # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
     print("[0497]:Moving to init pose..." )
     manipulator._limb.set_joint_position_speed(mov_speed)
-    manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, init_pose.get("joint_angles"))), timeout=20.0,
+    ja_robot = reorder_joint_angles(init_pose.get("joint_angles"),
+                                    init_pose.get("jointangle_labels", jointangle_labels),
+                                    manipulator._joint_names)
+    manipulator._limb.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+                                          timeout=20.0,
                                           threshold=accuracy)
     rospy.loginfo("[%s]:Reached init pose." % (script_name))
     return
@@ -601,7 +671,11 @@ class Test_Config:
     for wp in stk_wps:
       wp_ja = wp.get("joint_angles")
       manipulator._limb.set_joint_position_speed(mov_speed)
-      manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
+      ja_robot = reorder_joint_angles(wp_ja,
+                                      wp.get("jointangle_labels", jointangle_labels),
+                                      manipulator._joint_names)
+      manipulator._limb.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+                                            timeout=20.0,
                                             threshold=accuracy)
     rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
     return
@@ -614,12 +688,20 @@ class Test_Config:
       if wp.get("wp_name") in ("init_pose", "init"):
         wp_ja = wp.get("joint_angles")
         manipulator._limb.set_joint_position_speed(mov_speed)
-        manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
+        ja_robot = reorder_joint_angles(wp_ja,
+                                        wp.get("jointangle_labels", jointangle_labels),
+                                        manipulator._joint_names)
+        manipulator._limb.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+                                            timeout=20.0,
                                             threshold=accuracy)
       elif FULL_JSPACE_ENABLE:
         wp_ja = wp.get("joint_angles")
         manipulator._limb.set_joint_position_speed(mov_speed)
-        manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
+        ja_robot = reorder_joint_angles(wp_ja,
+                                        wp.get("jointangle_labels", jointangle_labels),
+                                        manipulator._joint_names)
+        manipulator._limb.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+                                            timeout=20.0,
                                             threshold=accuracy)
       else:
         # Use Jacobian-based velocity control toward the waypoint.
