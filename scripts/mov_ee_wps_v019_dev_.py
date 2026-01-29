@@ -393,6 +393,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     pos_err = x_tar - x_cur
     print("pos_err: %s" % str(pos_err))
     print("np.linalg.norm(pos_err): %s" % str(np.linalg.norm(pos_err)))
+    print("pos_err.shape: %s" % str(pos_err.shape))
 
     dist = .1 # 10 cm
     # pos_err = pos_err / np.linalg.norm(pos_err) * dist
@@ -416,6 +417,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
     rpy_err = rpy_tar - rpy_cur
     rpy_err = (rpy_err + np.pi) % (2 * np.pi) - np.pi  # wrap to [-pi, pi]
 
+    print("rpy_err.shape: %s" % str(rpy_err.shape))
+
+
     # Compute quaternion error for debug and/or control
     # (target * current^-1) gives rotation that takes current -> target
     q_err = q_tar_rot * q_cur.Inverse()
@@ -426,6 +430,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     # Cast to a plain float array first.
     q_rot_kdl = q_err.GetRot()
     q_rotvec = np.array([q_rot_kdl[0], q_rot_kdl[1], q_rot_kdl[2]], dtype=float)
+    print("q_rotvec.shape: %s" % str(q_rotvec.shape))
     q_err_angle = float(np.linalg.norm(q_rotvec))  # rad
 
     # 2. Angular Error & Velocity
