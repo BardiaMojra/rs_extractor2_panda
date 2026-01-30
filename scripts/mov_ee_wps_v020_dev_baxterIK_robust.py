@@ -101,6 +101,13 @@ MOVER_NODE_NAME = "baxter_ee_auto_mover_%s" % limb
 IK_SERVICE_NODE_NAME = "baxter_ik_service_client_%s" % limb
 script_name = os.path.basename(__file__)
 
+# IK tuning (looser tolerances + retry strategy for robustness)
+IK_MAX_ATTEMPTS = 20               # number of IK retries per waypoint
+IK_SERVICE_TIMEOUT = 15.0          # seconds to wait for IK service
+IK_POS_JITTER = 0.06              # meters of positional jitter per retry
+IK_ROT_JITTER_RAD = math.radians(8.0)  # radians of roll/pitch/yaw jitter
+IK_MOVE_THRESHOLD = accuracy * 5.0     # relaxed joint tolerance when moving
+
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -110,26 +117,26 @@ script_name = os.path.basename(__file__)
 # ---------------------------------------------------------------------------
 
 # Stored waypoint order (matches the YAML files).
-# jointangle_labels = [
-#     'left_e0',
-#     'left_e1',
-#     'left_s0',
-#     'left_s1',
-#     'left_w0',
-#     'left_w1',
-#     'left_w2'
-# ]
-
-# Robot order (what the Baxter interfaces expect).
 jointangle_labels = [
-    'left_s0',
-    'left_s1',
     'left_e0',
     'left_e1',
+    'left_s0',
+    'left_s1',
     'left_w0',
     'left_w1',
     'left_w2'
 ]
+
+# Robot order (what the Baxter interfaces expect).
+# jointangle_labels = [
+#     'left_s0',
+#     'left_s1',
+#     'left_e0',
+#     'left_e1',
+#     'left_w0',
+#     'left_w1',
+#     'left_w2'
+# ]
 
 BLACK   = "\033[30m"
 RED     = "\033[31m"
@@ -293,7 +300,7 @@ class manipulation_manager(object): # manipulation manager
     # Jacobian helper for velocity control.
     self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
 
-    rospy.init_node("rsdk_ik_service_client")
+    # rospy.init_node("rsdk_ik_service_client")
     self.IK_ns = "ExternalTools/" + limb + "/PositionKinematicsNode/IKService"
     self.iksvc = rospy.ServiceProxy(self.IK_ns, SolvePositionIK)
     self.ikreq = SolvePositionIKRequest()
@@ -519,74 +526,105 @@ class manipulation_manager(object): # manipulation manager
     return q_dot, reached
 
   def mov_wp_ikservice(self, wp, dbgr):
-
+    """
+    Solve IK with a more forgiving strategy:
+      * relax tolerances via small pose jitter
+      * try multiple seeds (current pose, waypoint guess, random jitters)
+      * retry several times before giving up
+    """
     limb = self._arm
-    hdr = Header(stamp=rospy.Time.now(), frame_id='base')
-    poses = {
-        'left': PoseStamped(
-            header=hdr,
-            pose=Pose(
-                position=Point(
-                    x=wp.get("tcp_xyz")[0],
-                    y=wp.get("tcp_xyz")[1],
-                    z=wp.get("tcp_xyz")[2],
-                ),
-                orientation=Quaternion(
-                    x=wp.get("tcp_xyzw")[0],
-                    y=wp.get("tcp_xyzw")[1],
-                    z=wp.get("tcp_xyzw")[2],
-                    w=wp.get("tcp_xyzw")[3],
-                ),
-            ),
-        ),
-        # 'right': PoseStamped(
-        #     header=hdr,
-        #     pose=Pose(
-        #         position=Point(
-        #             x=0.656982770038,
-        #             y=-0.852598021641,
-        #             z=0.0388609422173,
-        #         ),
-        #         orientation=Quaternion(
-        #             x=0.367048116303,
-        #             y=0.885911751787,
-        #             z=-0.108908281936,
-        #             w=0.261868353356,
-        #         ),
-        #     ),
-        # ),
-    }
 
-    self.ikreq.pose_stamp.append(poses[limb])
-    try:
-      rospy.wait_for_service(self.IK_ns, 5.0)
-      resp = self.iksvc(self.ikreq)
-    except (rospy.ServiceException, rospy.ROSException), e:
-      rospy.logerr("Service call failed: %s" % (e,))
-      return 1
+    base_xyz = np.array(wp.get("tcp_xyz"), dtype=float)
+    base_xyzw = wp.get("tcp_xyzw")
 
-    # Check if result valid, and type of seed ultimately used to get solution
-    # convert rospy's string representation of uint8[]'s to int's
-    resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
-                               resp.result_type)
-    if (resp_seeds[0] != resp.RESULT_INVALID):
+    # Prepare seed options
+    current_angles = self._limb.joint_angles()  # dict name->rad
+    wp_seed_dict = None
+    wp_joint_angles = wp.get("joint_angles")
+    if wp_joint_angles is not None:
+      ja_robot = reorder_joint_angles(wp_joint_angles,
+                                      wp.get("jointangle_labels", jointangle_labels),
+                                      self._joint_names)
+      wp_seed_dict = dict(zip(self._joint_names, ja_robot))
+
+    for attempt in range(IK_MAX_ATTEMPTS):
+      ikreq = SolvePositionIKRequest()  # fresh request per try (avoids pose accumulation)
+
+      # --- pose with optional jitter to relax constraints
+      hdr = Header(stamp=rospy.Time.now(), frame_id='base')
+      if attempt == 0:
+        pos = base_xyz
+        quat = base_xyzw
+        pos_jitter_norm = 0.0
+        rot_jitter_deg = 0.0
+      else:
+        pos = base_xyz + np.random.uniform(-IK_POS_JITTER, IK_POS_JITTER, 3)
+        base_rot = Rotation.Quaternion(base_xyzw[0], base_xyzw[1], base_xyzw[2], base_xyzw[3])
+        delta_rpy = np.random.uniform(-IK_ROT_JITTER_RAD, IK_ROT_JITTER_RAD, 3)
+        jitter_rot = Rotation.RPY(delta_rpy[0], delta_rpy[1], delta_rpy[2])
+        rot = base_rot * jitter_rot
+        quat = rot.GetQuaternion()
+        pos_jitter_norm = np.linalg.norm(pos - base_xyz)
+        rot_jitter_deg = math.degrees(max(abs(delta_rpy)))
+
+      ikreq.pose_stamp.append(PoseStamped(
+        header=hdr,
+        pose=Pose(
+          position=Point(x=pos[0], y=pos[1], z=pos[2]),
+          orientation=Quaternion(x=quat[0], y=quat[1], z=quat[2], w=quat[3]),
+        )
+      ))
+
+      # --- seed selection per attempt
+      seed = JointState()
+      seed.name = self._joint_names
+      if attempt == 0 and current_angles:
+        seed.position = [current_angles[name] for name in self._joint_names]
+      elif attempt == 1 and wp_seed_dict:
+        seed.position = [wp_seed_dict[name] for name in self._joint_names]
+      else:
+        jitter = np.random.uniform(-0.25, 0.25, len(self._joint_names))
+        if current_angles:
+          seed.position = [current_angles[name] + jitter[i] for i, name in enumerate(self._joint_names)]
+        else:
+          seed.position = jitter.tolist()
+      ikreq.seed_angles.append(seed)
+
+      try:
+        rospy.wait_for_service(self.IK_ns, IK_SERVICE_TIMEOUT)
+        resp = self.iksvc(ikreq)
+      except (rospy.ServiceException, rospy.ROSException), e: # type: ignore
+        rospy.logerr("IK service call failed (attempt %d/%d): %s" %
+                     (attempt + 1, IK_MAX_ATTEMPTS, e)) # type: ignore
+        continue
+
+      if len(resp.isValid) > 0 and resp.isValid[0]:
+        # convert rospy's string representation of uint8[]'s to int's
+        resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
+                                   resp.result_type)
         seed_str = {
-                    self.ikreq.SEED_USER: 'User Provided Seed',
-                    self.ikreq.SEED_CURRENT: 'Current Joint Angles',
-                    self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
+                    ikreq.SEED_USER: 'User Provided Seed',
+                    ikreq.SEED_CURRENT: 'Current Joint Angles',
+                    ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
                    }.get(resp_seeds[0], 'None')
-        print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
-              (seed_str,))
-        # Format solution into Limb API-compatible dictionary
         limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-        print("\nIK Joint Solution:\n", limb_joints)
-        print("------------------")
-        print("Response Message:\n", resp)
-    else:
-        print("INVALID POSE - No Valid Joint Solution Found.")
+        rospy.loginfo("IK SUCCESS on attempt %d/%d (seed=%s, pos_jitter=%.3f m, rot_jitter<=%.1f deg)" %
+                      (attempt + 1, IK_MAX_ATTEMPTS, seed_str, pos_jitter_norm, rot_jitter_deg))
+        rospy.logdebug("IK Joint Solution: %s" % limb_joints)
 
-    # use debugger
-    return 0
+        # Execute with relaxed joint tolerance
+        self._limb.set_joint_position_speed(mov_speed)
+        self._limb.move_to_joint_positions(limb_joints,
+                                           timeout=20.0,
+                                           threshold=IK_MOVE_THRESHOLD)
+        return 0
+
+      rospy.logwarn("IK attempt %d/%d invalid (pos_jitter=%.3f m, rot_jitter<=%.1f deg)" %
+                    (attempt + 1, IK_MAX_ATTEMPTS, pos_jitter_norm, rot_jitter_deg))
+
+    rospy.logerr("IK FAILED after %d attempts for waypoint: %s" %
+                 (IK_MAX_ATTEMPTS, wp.get("wp_name")))
+    return 1
 
 
 
