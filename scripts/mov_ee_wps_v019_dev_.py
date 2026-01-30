@@ -79,7 +79,11 @@ SESSION_DIR = "/home/smerx/bags/dataset_session_002/"
 TEST_NAME = "test_001"
 FULL_JSPACE_ENABLE = False
 USE_RPY = True
-
+CONTROL_FREQ_HZ = 10 # Hz
+TCP_KP = 0.3   # position gain
+TCP_KO = 0.1   # orientation gain
+TCP_DIST_TOL = .05 # 5 cm
+TCP_ROT_TOL = 0.50 # ~30 degrees
 
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
 ROSBAG_TOPICS = " /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw "
@@ -105,18 +109,18 @@ script_name = os.path.basename(__file__)
 # ---------------------------------------------------------------------------
 
 # Stored waypoint order (matches the YAML files).
-jointangle_labels = [
-    'left_e0',
-    'left_e1',
-    'left_s0',
-    'left_s1',
-    'left_w0',
-    'left_w1',
-    'left_w2'
-]
+# jointangle_labels = [
+#     'left_e0',
+#     'left_e1',
+#     'left_s0',
+#     'left_s1',
+#     'left_w0',
+#     'left_w1',
+#     'left_w2'
+# ]
 
 # Robot order (what the Baxter interfaces expect).
-jointangle_labels_robot = [
+jointangle_labels = [
     'left_s0',
     'left_s1',
     'left_e0',
@@ -336,8 +340,16 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # Jacobian helper for velocity control.
     self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
+
     # Cache joint order Baxter expects (s0, s1, e0, e1, w0, w1, w2).
     self._joint_names = list(getattr(self.bax_kdl, "_joint_names", self._limb.joint_names()))
+    # Sanity check: KDL joint order must match Limb joint order.
+    limb_order = list(self._limb.joint_names())
+    if self._joint_names != limb_order:
+      rospy.logwarn("KDL joint order (%s) differs from Limb order (%s); velocity mapping could be wrong",
+                    self._joint_names, limb_order)
+    else:
+      rospy.loginfo("Joint order OK: %s", self._joint_names)
 
     # -----------------------------  Create Navigator I/O
     self._navigator_io = baxter_interface.Navigator(self._arm)
@@ -350,16 +362,13 @@ class waypoint_manipulation_manager(object): # waypoint manager
     self.ikreq = SolvePositionIKRequest()
 
     # Mixed-space gains (scaled again by mov_speed inside get_velocity_command).
-    self.KP = 0.3   # position gain
-    self.KO = 0.1   # orientation gain
-    self.dist_tol = .05 # 5 cm
-    self.rot_tol = 0.50 # ~30 degrees
-
-
-
+    self.KP = TCP_KP # position gain
+    self.KO = TCP_KO # orientation gain
+    self.dist_tol = TCP_DIST_TOL # 5 cm
+    self.rot_tol = TCP_ROT_TOL # ~30 degrees
 
   def mov_jvel_gem(self, wp, dbgr):
-    rate = rospy.Rate(100)
+    rate = rospy.Rate(CONTROL_FREQ_HZ)
     joint_names = self._joint_names
     # rospy.loginfo("Starting Waypoint Mission...")
     rospy.loginfo("[mspace mover]> move to waypoint: %s" % wp.get("wp_name"))
@@ -499,6 +508,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
     pos_only_thresh = 0.05  # [m] use pure translational control until this close
     lambda_dls = 0.05       # damping for pseudo-inverse
 
+    self.bax_kdl.print_robot_description()
+    self.bax_kdl.print_kdl_chain()
+
     J_full = self.bax_kdl.jacobian(self._limb.joint_angles())
     q_dot = None
 
@@ -548,12 +560,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     return q_dot, reached
 
-
-
-
-
-
-
   def _wait_for_position(self, target_xyz, pos_tol=0.01, timeout=5.0):
     """Poll endpoint position until within tolerance or timeout."""
     start = rospy.Time.now()
@@ -572,7 +578,6 @@ class waypoint_manipulation_manager(object): # waypoint manager
         rospy.logwarn("[wait_for_position] Timed out waiting for waypoint (err=%.4f m)", err)
         return False
       rate.sleep()
-
 
   def clean_shutdown(self):
     print("\nExiting example...")
@@ -634,7 +639,6 @@ class Test_Config:
     return arr[:3]
 
   def build_wp_stack_ls(self, wp1, wp2, init_pose, waypoint_loop):
-
     # pdb.set_trace()
     # Stack waypoints for the given number of loops
     space = "      "
@@ -711,103 +715,6 @@ class Test_Config:
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
     return
 
-
-
-  ## ---------
-
-  # def movee_jacobian_velocity_method(self, mov_speed, wp, manipulator, accuracy):
-  #   """Drive the end-effector to the waypoint using Jacobian-based velocity control."""
-  #   def _get(entry, key, default=None):
-  #     if isinstance(entry, dict):
-  #       return entry.get(key, default)
-  #     return getattr(entry, key, default)
-
-  #   def _quat_inv(q):
-  #     x, y, z, w = q
-  #     norm = x*x + y*y + z*z + w*w
-  #     if norm == 0:
-  #       return [0.0, 0.0, 0.0, 1.0]
-  #     return [-x / norm, -y / norm, -z / norm, w / norm]
-
-  #   def _quat_mul(a, b):
-  #     ax, ay, az, aw = a
-  #     bx, by, bz, bw = b
-  #     return [
-  #         aw*bx + ax*bw + ay*bz - az*by,
-  #         aw*by - ax*bz + ay*bw + az*bx,
-  #         aw*bz + ax*by - ay*bx + az*bw,
-  #         aw*bw - ax*bx - ay*by - az*bz,
-  #     ]
-
-  #   def _quat_norm(q):
-  #     q = np.asarray(q, dtype=float)
-  #     n = np.linalg.norm(q)
-  #     if n == 0:
-  #       return np.array([0.0, 0.0, 0.0, 1.0], dtype=float)
-  #     return (q / n).astype(float)
-
-  #   target_xyz = np.asarray(_get(wp, "tcp_xyz", _get(wp, "xyz", [])), dtype=float)
-  #   if target_xyz.size < 3:
-  #     rospy.logwarn("[jac_vel] waypoint missing tcp_xyz; skipping move.")
-  #     return
-  #   target_xyzw = np.asarray(_get(wp, "tcp_xyzw", [0.0, 0.0, 0.0, 0.0]), dtype=float)
-  #   if target_xyzw.size < 4:
-  #     target_xyzw = np.pad(target_xyzw, (0, 4 - target_xyzw.size), "constant")
-
-  #   # Use Jacobian-based velocity control toward the waypoint (focus on XYZ).
-  #   joint_names = list(getattr(manipulator.bax_kdl, "_joint_names",
-  #                              wp.get("jointangle_labels")))
-  #   rate = rospy.Rate(200)
-  #   gain = float(mov_speed)
-  #   pos_tol = max(float(accuracy), 0.005)
-  #   max_secs = 8.0
-
-  #   def _speed_scale(err_norm):
-  #     return np.clip(err_norm / 0.10, 0.15, 1.0)  # 10 cm band to full speed
-
-  #   start = rospy.Time.now()
-  #   while not rospy.is_shutdown():
-  #     cur_pose = manipulator._limb.endpoint_pose()
-  #     cur_xyz = np.array([
-  #         cur_pose["position"].x,
-  #         cur_pose["position"].y,
-  #         cur_pose["position"].z
-  #     ], dtype=float)
-
-  #     pos_err = target_xyz[:3] - cur_xyz
-  #     err_norm = np.linalg.norm(pos_err)
-  #     if err_norm < pos_tol:
-  #       break
-
-  #     speed_scale = _speed_scale(err_norm)
-  #     k_pos = gain * speed_scale
-  #     # Linear part of Jacobian only (3x7) to steer along position error.
-  #     jac_full = np.asarray(
-  #         manipulator.bax_kdl.jacobian(manipulator._limb.joint_angles()),
-  #         dtype=float)
-  #     j_lin = jac_full[0:3, :]
-  #     j_lin_pinv = np.linalg.pinv(j_lin)
-  #     v = k_pos * pos_err.reshape((3, 1))
-  #     q_dot_vec = np.dot(j_lin_pinv, v)
-  #     q_dot = np.asarray(q_dot_vec, dtype=float).reshape(-1)
-  #     if q_dot.size < len(joint_names):
-  #       rospy.logwarn("[jac_vel] q_dot size %d < joint_names %d; aborting this waypoint.",
-  #                     q_dot.size, len(joint_names))
-  #       break
-  #     q_dot = np.clip(q_dot, -0.8, 0.8)
-  #     cmd = dict((joint, q_dot[i]) for i, joint in enumerate(joint_names))
-  #     manipulator._limb.set_joint_velocities(cmd)
-  #     if (rospy.Time.now() - start).to_sec() > max_secs:
-  #       rospy.logwarn("[jac_vel] Timeout while approaching waypoint (err=%.3f m)", err_norm)
-  #       break
-  #     rate.sleep()
-
-  #   manipulator._limb.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
-
-  #   return
-
-  ## ---------
-
   def run_test(self):
     stk_wps, stk_wp_str = self.build_wp_stack_ls(self.wp1, self.wp2, self.init_pose, self.waypoint_loop)
     # init arm and ros node
@@ -834,35 +741,25 @@ class Test_Config:
     print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN,stk_wp_str, RESET))
 
     # prompt user to proceed with moving to init pose, press enter to continue, or ctrl-c to exit
-
-
     try:
       cli_input = input(
         GREEN +
         "[init_pose]> Press Enter to continue with moving to init pose, Ctrl+C to abort. Continue? (y/n)\n\n" +
         RESET
       )
-
       s = cli_input.strip().lower()
-
-      # Continue on empty input, y, yes
-      if s == "" or s in ("y", "yes"):
+      if s == "" or s in ("y", "yes"): # Continue on empty input, y, yes
         pass  # continue with the rest of your code
-
-      # Abort on n, no
-      elif s in ("n", "no"):
+      elif s in ("n", "no"): # Abort on n, no
         print("Exiting...")
         rospy.loginfo("User requested shutdown (n/no)")
         rospy.signal_shutdown("User chose not to continue")
         sys.exit(0)
-
-      # Unknown input => exit
-      else:
+      else: # Unknown input => exit
         print(RED + "[0786]> UNKNOWN INPUT. Exiting..." + RESET)
         rospy.loginfo("Unknown user input: %r" % cli_input)
         rospy.signal_shutdown("Unknown user input")
         sys.exit(0)
-
     except KeyboardInterrupt:
       rospy.loginfo("User requested shutdown (Ctrl+C)")
       rospy.signal_shutdown("Ctrl+C pressed by user")
@@ -932,8 +829,6 @@ class Test_Config:
       print("%s=== Completed test run loop #%d/%d ===\n%s" % (
         GREEN, i + 1, self.testrun_loop, RESET))
       rospy.sleep(self.post_mv_stk_sleep_secs)
-
-
     print("=== Completed all %d test run loops ===" % self.testrun_loop)
     print("Test completed: %s" % self.test_name)
     print("Test complete. Exiting...")
@@ -941,9 +836,7 @@ class Test_Config:
     manipulator.clean_shutdown()
     rospy.on_shutdown(manipulator.clean_shutdown)
     rospy.loginfo("End of test: %s" % self.test_name)
-
     rospy.loginfo("[%s]:Shutting down node." % (script_name))
-
     return
 
   def write_log(self):
