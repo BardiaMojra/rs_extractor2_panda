@@ -65,6 +65,9 @@ from baxter_core_msgs.srv import (
     SolvePositionIKRequest,
 )
 
+from std_msgs.msg import (
+    UInt16,
+)
 # ---------------------------------------------------------------------------
 # DESCRIPTION
 # ---------------------------------------------------------------------------
@@ -150,7 +153,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # ------------- Create baxter_interface limb instance
     self._arm = limb
-    self._limb = baxter_interface.Limb(self._arm)
+    self._left_arm = baxter_interface.limb.Limb(self._arm)
+    self._left_joint_names = self._left_arm.joint_names()
 
     # --------------------------  Verify robot is enabled
     print("Getting robot state... ")
@@ -167,31 +171,38 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # --------------------  create IK service client node
     # rospy.init_node("rsdk_ik_service_client")
-    self.ik_nodespace = "ExternalTools/" + limb \
-                        + "/PositionKinematicsNode/IKService"
-    self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
-    self.ikreq = SolvePositionIKRequest()
+    # self.ik_nodespace = "ExternalTools/" + limb \
+    #                     + "/PositionKinematicsNode/IKService"
+    # self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
+    # self.ikreq = SolvePositionIKRequest()
 
+    self._pub_rate = rospy.Publisher('robot/joint_state_publish_rate',
+                                      UInt16, queue_size=10)
+    self.control_rate = 100  # Hz
     self.KP = -.1
     self.KO = -.05
     self.dist_tol = .05 # 5 cm
+    self.dist_step = 0.01 # 1 cm
     self.rot_tol = 0.10 # ~6 degrees
+    self._pub_rate.publish(self.control_rate)
 
+    # end of init()
 
   def mov_wp_jacobian(self, wp, dbgr):
-
+    x_des = np.hstack((np.array(wp.get("tcp_xyz")), np.array(wp.get("tcp_xyzw"))))
+    # x_err_tol = 0.01
     # pdb.set_trace()
     ee_pose = self._left_arm.endpoint_pose()
     x = np.hstack((np.array(ee_pose["position"]), np.array(ee_pose["orientation"])))
     j_angles = self._left_arm.joint_angles()
     q = np.array(j_angles.values())
     x_err = np.linalg.norm(x_des - x)
-    while not rospy.is_shutdown() and not x_err < x_err_tol:
-      self._pub_rate.publish(self._rate)
+    while not rospy.is_shutdown() and not x_err < self.dist_tol:
+      self._pub_rate.publish(self.control_rate)
       # elapsed = rospy.Time.now() - start
       ee_pose = self._left_arm.endpoint_pose()
       x = np.hstack((np.array(ee_pose["position"]), np.array(ee_pose["orientation"])))
-      x_dot = ((x_des - x)/np.linalg.norm(x_des - x)) * x_step
+      x_dot = ((x_des - x)/np.linalg.norm(x_des - x)) * self.dist_step
       x_dot = x_dot.reshape((-1,1))
       x_dot = x_dot[:-1,:] # remove w
       j_angles = self._left_arm.joint_angles()
@@ -214,11 +225,46 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     return
 
+  def make_jvel_cmd(self, q_dot):
+    joint_names = self._left_arm.joint_names()
+    # pdb.set_trace()
+    cmd = dict([(joint, q_dot[i]) for i, joint in enumerate(joint_names)])
+    # pdb.set_trace()
+    return cmd
+
+  def _reset_control_modes(self):
+    rate = rospy.Rate(self.control_rate)
+    for _ in xrange(100):
+      if rospy.is_shutdown():
+          return False
+      self._left_arm.exit_control_mode()
+      # self._right_arm.exit_control_mode()
+      self._pub_rate.publish(100)  # 100Hz default joint state rate
+      rate.sleep()
+    return True
+
+  def set_neutral(self):
+    """
+    Sets both arms back into a neutral pose.
+    """
+    print("Moving to neutral pose...")
+    self._left_arm.move_to_neutral()
+    # self._right_arm.move_to_neutral()
+
+  def clean_shutdown(self):
+    print("\nExiting example...")
+    #return to normal
+    self._reset_control_modes()
+    self.set_neutral()
+    if not self._init_state:
+      print("Disabling robot...")
+      self._rs.disable()
+    return True
 
   def mov_jvel_gem(self, wp):
 
     rate = rospy.Rate(100)
-    joint_names = list(getattr(self.bax_kdl, "_joint_names", self._limb.joint_names()))
+    joint_names = list(getattr(self.bax_kdl, "_joint_names", self._left_arm.joint_names()))
     # rospy.loginfo("Starting Waypoint Mission...")
     rospy.loginfo("[mspace mover]> move to waypoint: %s" % wp.get("wp_name"))
 
@@ -242,18 +288,18 @@ class waypoint_manipulation_manager(object): # waypoint manager
                       q_dot_flat.size, len(joint_names))
         break
       cmd = dict(zip(joint_names, q_dot_flat))
-      self._limb.set_joint_velocities(cmd)
+      self._left_arm.set_joint_velocities(cmd)
       print("\n\n ")
       rate.sleep()
 
     # Stop residual motion.
-    self._limb.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
+    self._left_arm.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
     return
 
   def get_velocity_command(self, x_tar, q_tar):
 
     """Calculates q_dot based on a specific target."""
-    cur_pose = self._limb.endpoint_pose()
+    cur_pose = self._left_arm.endpoint_pose()
 
     # Current Position & Orientation
     x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
@@ -308,7 +354,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
 
     # 4. Jacobian Math
     V = np.array([v_lin[0], v_lin[1], v_lin[2], v_ang[0], v_ang[1], v_ang[2]])
-    J = self.bax_kdl.jacobian(self._limb.joint_angles())
+    J = self.bax_kdl.jacobian(self._left_arm.joint_angles())
     q_dot = np.dot(np.linalg.pinv(J), V)
     q_dot = np.clip(q_dot, -0.8, 0.8)
     print("q_dot: %s" % str(q_dot))
@@ -344,8 +390,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #           return False
 
   #       limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-  #       self._limb.set_joint_position_speed(self._speed)
-  #       self._limb.move_to_joint_positions(limb_joints, timeout=20.0, threshold=self._accuracy)
+  #       self._left_arm.set_joint_position_speed(self._speed)
+  #       self._left_arm.move_to_joint_positions(limb_joints, timeout=20.0, threshold=self._accuracy)
   #       return True
 
   #   except (rospy.ServiceException, rospy.ROSException) as e:
@@ -387,7 +433,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #   # Prepare IK request with current joint seed.
   #   self.ikreq.pose_stamp = [poses[limb]]
   #   try:
-  #     cur_angles = self._limb.joint_angles()
+  #     cur_angles = self._left_arm.joint_angles()
   #     seed = JointState()
   #     seed.name = list(cur_angles.keys())
   #     seed.position = [cur_angles[n] for n in seed.name]
@@ -409,9 +455,9 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #     # print("IK solution: valid: %s" % str(IK_solValid))
   #     # print("\n\nMove to: joint angles: %s" % str(IK_jointangles))
   #     # Set joint position speed ratio for execution
-  #     self._limb.set_joint_position_speed(self._speed)
+  #     self._left_arm.set_joint_position_speed(self._speed)
   #     limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-  #     self._limb.move_to_joint_positions(limb_joints, timeout=20.0,
+  #     self._left_arm.move_to_joint_positions(limb_joints, timeout=20.0,
   #                                           threshold=self._accuracy)
   #     print("MOVED???\n\n\n")
   #     self._wait_for_position(np.asarray(waypoint.get("tcp_xyz"), dtype=float),
@@ -449,8 +495,8 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #     ja_labels = waypoint.get("jointangle_labels", jointangle_labels)
   #     if ja is not None:
   #       try:
-  #         self._limb.set_joint_position_speed(self._speed)
-  #         self._limb.move_to_joint_positions(dict(zip(ja_labels, ja)),
+  #         self._left_arm.set_joint_position_speed(self._speed)
+  #         self._left_arm.move_to_joint_positions(dict(zip(ja_labels, ja)),
   #                                            timeout=20.0,
   #                                            threshold=self._accuracy)
   #         rospy.loginfo("[exec_wp] Fallback to recorded joint_angles succeeded.")
@@ -493,7 +539,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #   target_pos = np.array(wp.get("tcp_xyz"))
   #   target_ori = self.bax_kdl.Rotation.Quaternion(wp.get("tcp_xyzw")[0], wp.get("tcp_xyzw")[1], wp.get("tcp_xyzw")[2], wp.get("tcp_xyzw")[3])
   #   # 1. Get current state
-  #   cur_pose = self._limb.endpoint_pose()
+  #   cur_pose = self._left_arm.endpoint_pose()
   #   x_cur = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
   #   # Current orientation as KDL Rotation
   #   q_cur = self.bax_kdl.Rotation.Quaternion(cur_pose['orientation'].x,
@@ -523,31 +569,18 @@ class waypoint_manipulation_manager(object): # waypoint manager
   #   q_dot = np.dot(J_inv, V)
 
   #   # 7. Command Joints
-  #   joint_names = self._limb.joint_names()
+  #   joint_names = self._left_arm.joint_names()
   #   cmd = dict(zip(joint_names, q_dot))
-  #   self._limb.set_joint_velocities(cmd)
+  #   self._left_arm.set_joint_velocities(cmd)
 
   #   return
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   def _wait_for_position(self, target_xyz, pos_tol=0.01, timeout=5.0):
     """Poll endpoint position until within tolerance or timeout."""
     start = rospy.Time.now()
     rate = rospy.Rate(50)
     while not rospy.is_shutdown():
-      cur_pose = self._limb.endpoint_pose()
+      cur_pose = self._left_arm.endpoint_pose()
       cur_xyz = np.array([
         cur_pose['position'].x,
         cur_pose['position'].y,
@@ -562,12 +595,12 @@ class waypoint_manipulation_manager(object): # waypoint manager
       rate.sleep()
 
 
-  def clean_shutdown(self):
-    print("\nExiting example...")
-    if not self._init_state:
-      print("Disabling robot...")
-      self._rs.disable()
-    return True
+  # def clean_shutdown(self):
+    # print("\nExiting example...")
+    # if not self._init_state:
+    #   print("Disabling robot...")
+    #   self._rs.disable()
+    # return True
 
 # ----------------------------------------------------- test config class
 class Test_Config:
@@ -642,8 +675,8 @@ class Test_Config:
   def mov_to_init_pose(self, manipulator, init_pose):
     # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
     print("[0497]:Moving to init pose..." )
-    manipulator._limb.set_joint_position_speed(mov_speed)
-    manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, init_pose.get("joint_angles"))), timeout=20.0,
+    manipulator._left_arm.set_joint_position_speed(mov_speed)
+    manipulator._left_arm.move_to_joint_positions(dict(zip(jointangle_labels, init_pose.get("joint_angles"))), timeout=20.0,
                                           threshold=accuracy)
     rospy.loginfo("[%s]:Reached init pose." % (script_name))
     return
@@ -654,8 +687,8 @@ class Test_Config:
     rospy.loginfo("[0526]:Moving end effector through stacked waypoints...")
     for wp in stk_wps:
       wp_ja = wp.get("joint_angles")
-      manipulator._limb.set_joint_position_speed(mov_speed)
-      manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
+      manipulator._left_arm.set_joint_position_speed(mov_speed)
+      manipulator._left_arm.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
                                             threshold=accuracy)
     rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
     return
@@ -667,13 +700,13 @@ class Test_Config:
 
       if wp.get("wp_name") in ("init_pose", "init"):
         wp_ja = wp.get("joint_angles")
-        manipulator._limb.set_joint_position_speed(mov_speed)
-        manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
+        manipulator._left_arm.set_joint_position_speed(mov_speed)
+        manipulator._left_arm.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
                                             threshold=accuracy)
       elif FULL_JSPACE_ENABLE:
         wp_ja = wp.get("joint_angles")
-        manipulator._limb.set_joint_position_speed(mov_speed)
-        manipulator._limb.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
+        manipulator._left_arm.set_joint_position_speed(mov_speed)
+        manipulator._left_arm.move_to_joint_positions(dict(zip(jointangle_labels, wp_ja)), timeout=20.0,
                                             threshold=accuracy)
       else:
         # Use Jacobian-based velocity control toward the waypoint.
@@ -739,7 +772,7 @@ class Test_Config:
 
   #   start = rospy.Time.now()
   #   while not rospy.is_shutdown():
-  #     cur_pose = manipulator._limb.endpoint_pose()
+  #     cur_pose = manipulator._left_arm.endpoint_pose()
   #     cur_xyz = np.array([
   #         cur_pose["position"].x,
   #         cur_pose["position"].y,
@@ -755,7 +788,7 @@ class Test_Config:
   #     k_pos = gain * speed_scale
   #     # Linear part of Jacobian only (3x7) to steer along position error.
   #     jac_full = np.asarray(
-  #         manipulator.bax_kdl.jacobian(manipulator._limb.joint_angles()),
+  #         manipulator.bax_kdl.jacobian(manipulator._left_arm.joint_angles()),
   #         dtype=float)
   #     j_lin = jac_full[0:3, :]
   #     j_lin_pinv = np.linalg.pinv(j_lin)
@@ -768,13 +801,13 @@ class Test_Config:
   #       break
   #     q_dot = np.clip(q_dot, -0.8, 0.8)
   #     cmd = dict((joint, q_dot[i]) for i, joint in enumerate(joint_names))
-  #     manipulator._limb.set_joint_velocities(cmd)
+  #     manipulator._left_arm.set_joint_velocities(cmd)
   #     if (rospy.Time.now() - start).to_sec() > max_secs:
   #       rospy.logwarn("[jac_vel] Timeout while approaching waypoint (err=%.3f m)", err_norm)
   #       break
   #     rate.sleep()
 
-  #   manipulator._limb.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
+  #   manipulator._left_arm.set_joint_velocities(dict((jn, 0.0) for jn in joint_names))
 
   #   return
 
