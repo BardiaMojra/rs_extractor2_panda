@@ -270,7 +270,7 @@ class waypoint_manipulation_manager(object): # waypoint manager
     """
     Computes joint angles for a given list of 6D poses
     """
-    joint_angles = list()
+    # joint_angles = list()
     for waypoint in waypoints:
       self.exec_wp(waypoint)
 
