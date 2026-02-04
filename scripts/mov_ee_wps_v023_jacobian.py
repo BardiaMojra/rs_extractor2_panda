@@ -142,26 +142,26 @@ DBGR_PUBLISH_RATE_HZ = 50  # Hz
 # ---------------------------------------------------------------------------
 
 # Stored waypoint order (matches the YAML files).
-# jointangle_labels = [
-#     'left_e0',
-#     'left_e1',
-#     'left_s0',
-#     'left_s1',
-#     'left_w0',
-#     'left_w1',
-#     'left_w2'
-# ]
-
-# Robot order (what the Baxter interfaces expect).
 jointangle_labels = [
-    'left_s0',
-    'left_s1',
     'left_e0',
     'left_e1',
+    'left_s0',
+    'left_s1',
     'left_w0',
     'left_w1',
     'left_w2'
 ]
+
+# Robot order (what the Baxter interfaces expect).
+# jointangle_labels = [
+#     'left_s0',
+#     'left_s1',
+#     'left_e0',
+#     'left_e1',
+#     'left_w0',
+#     'left_w1',
+#     'left_w2'
+# ]
 
 BLACK   = "\033[30m"
 RED     = "\033[31m"
@@ -382,6 +382,7 @@ class manipulation_manager(object): # manipulation manager
     self._pub_rate.publish(self.control_rate)
 
   def mov_wp_jacobian(self, wp, dbgr):
+
     tar_xyzxyzw = np.hstack((np.array(wp.get("tcp_xyz")), np.array(wp.get("tcp_xyzw"))))
     # x_err_tol = 0.01
     # pdb.set_trace()
@@ -390,6 +391,9 @@ class manipulation_manager(object): # manipulation manager
     j_angles = self._left_arm.joint_angles()
     # q = np.array(j_angles.values())
     err_mag = np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)
+    print("x_err: ", err_mag)
+    print("x_des: ", tar_xyzxyzw)
+    print("x: ", cur_xyzxyzw)
     while not rospy.is_shutdown() and not err_mag < self.dist_tol:
       self._pub_rate.publish(self.control_rate)
       # elapsed = rospy.Time.now() - start
@@ -410,9 +414,9 @@ class manipulation_manager(object): # manipulation manager
       cur_xyzxyzw = np.hstack((np.array(cur_pose["position"]), np.array(cur_pose["orientation"])))
       err_mag = np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)
 
-      print("x_err: ", err_mag)
-      print("x_des: ", tar_xyzxyzw)
-      print("x: ", cur_xyzxyzw)
+      # print("x_err: ", err_mag)
+      # print("x_des: ", tar_xyzxyzw)
+      # print("x: ", cur_xyzxyzw)
     # pdb.set_trace()
       dbgr.publish_nbg(
                         err_mag,
@@ -424,7 +428,10 @@ class manipulation_manager(object): # manipulation manager
 
   def make_jvel_cmd(self, q_dot):
     joint_names = self._left_arm.joint_names()
+    joint_names = jointangle_labels # nbug
     cmd = dict([(joint, q_dot[i]) for i, joint in enumerate(joint_names)])
+
+    print("jvel cmd: ", cmd)
     return cmd
 
   def _reset_control_modes(self):
@@ -950,6 +957,26 @@ class Test_Config:
     print("%s wp_pair: %s%s%s" % (GREEN, CYAN, self.wp_pair, RESET))
     print("%s stk_wp.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
     print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN,stk_wp_str, RESET))
+
+
+    # nbug
+    print("NBUG ======== ")
+    # print("[0963]> self.init_pose: %s" % str(self.init_pose))
+    print("[0964]> self.init_pose.get(xyz): %s" % str(self.init_pose.get("tcp_xyz")))
+    print("[0965]> self.init_pose.get(xyzw): %s" % str(self.init_pose.get("tcp_xyzw")))
+
+    # print("[0967]> self.wp1: %s" % str(self.wp1))
+    print("[0967]> self.wp1.get(name): %s" % str(self.wp1.get("wp_name")))
+    print("[0968]> self.wp1.get(xyz): %s" % str(self.wp1.get("tcp_xyz")))
+    print("[0969]> self.wp1.get(xyzw): %s" % str(self.wp1.get("tcp_xyzw")))
+
+    # print("[0971]> self.wp2: %s" % str(self.wp2))
+    print("[0968]> self.wp2.get(name): %s" % str(self.wp2.get("wp_name")))
+    print("[0968]> self.wp2.get(xyz): %s" % str(self.wp2.get("tcp_xyz")))
+    print("[0969]> self.wp2.get(xyzw): %s" % str(self.wp2.get("tcp_xyzw")))
+
+    print("NBUG ======== end \n")
+
 
     # prompt user to proceed with moving to init pose, press enter to continue, or ctrl-c to exit
     try:
