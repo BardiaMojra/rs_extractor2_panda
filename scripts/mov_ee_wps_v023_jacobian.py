@@ -82,7 +82,7 @@ DESCRIPTION = """ """
 # CONFIG
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-SESSION_DIR = "/home/smerx/bags/dataset_session_002/"
+SESSION_DIR = "/home/smerx/bags/dataset_session_003/"
 TEST_NAME = "test_001"
 script_name = os.path.basename(__file__)
 
@@ -379,6 +379,7 @@ class manipulation_manager(object): # manipulation manager
     self.dist_tol = TCP_DIST_TOL # 5 cm
     self.rot_tol = TCP_ROT_TOL # ~30 degrees
     self.dist_step = TCP_DIST_STEP # 1 cm
+    self.quat_step = TCP_DIST_STEP *5
     self._pub_rate.publish(self.control_rate)
 
   def mov_wp_jacobian(self, wp, dbgr):
@@ -398,8 +399,18 @@ class manipulation_manager(object): # manipulation manager
       self._pub_rate.publish(self.control_rate)
       # elapsed = rospy.Time.now() - start
       cur_pose = self._left_arm.endpoint_pose()
+
+      cur_xyzw = np.array(cur_pose["orientation"])
+      tar_u_xyzxyzw = tar_xyzxyzw.copy()
+      tar_u_xyzxyzw[3:] = unroll_tar_quat(cur_xyzw, tar_xyzxyzw[3:])
+
       cur_xyzxyzw = np.hstack((np.array(cur_pose["position"]), np.array(cur_pose["orientation"])))
-      x_dot = ((tar_xyzxyzw - cur_xyzxyzw)/np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)) * self.dist_step
+
+      # x_dot = ((tar_xyzxyzw - cur_xyzxyzw)/np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)) * self.dist_step
+      x_dot_xyz = ((tar_xyzxyzw[:3] - cur_xyzxyzw[:3])/np.linalg.norm(tar_xyzxyzw[:3] - cur_xyzxyzw[:3])) * self.dist_step
+      x_dot_xyzw = ((tar_xyzxyzw[3:] - cur_xyzxyzw[3:])/np.linalg.norm(tar_xyzxyzw[3:] - cur_xyzxyzw[3:])) * self.quat_step
+      x_dot = np.hstack((x_dot_xyz, x_dot_xyzw))
+
       x_dot = x_dot.reshape((-1,1))
       x_dot = x_dot[:-1,:] # remove w
       j_angles = self._left_arm.joint_angles()
@@ -425,6 +436,30 @@ class manipulation_manager(object): # manipulation manager
       )
 
     return
+
+  def quat_abs(self, quat):
+    return quat if quat[3] >= 0.0 else -quat
+
+  def unroll_tar_quat(self, cur_xyzw, tar_xyzw):
+
+
+# void quat_unroll_inplace(slice1d<quat> rotations)
+# {
+#     // Make initial rotation be the "short way around"
+#     rotations(0) = quat_abs(rotations(0));
+
+#     // Loop over following rotations
+#     for (int i = 1; i < rotations.size; i++)
+#     {
+#         // If more than 180 degrees away from previous frame
+#         // rotation then flip to opposite hemisphere
+#         if (quat_dot(rotations(i), rotations(i - 1)) < 0.0f)
+#         {
+#             rotations(i) = -rotations(i);
+#         }
+#     }
+# }
+
 
   def make_jvel_cmd(self, q_dot):
     joint_names = self._left_arm.joint_names()
