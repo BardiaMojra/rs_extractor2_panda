@@ -102,6 +102,7 @@ CONTROL_FREQ_HZ = 100 # Hz
 FULL_JSPACE_ENABLE = False
 TCP_ROT_TOL = 0.50 # ~30 degrees
 TCP_DIST_TOL = .05 # 5 cm
+TCP_DIST_STEP = 0.01 # 1 cm
 
 TCP_KP = 0.3   # position gain
 TCP_KO = 0.1   # orientation gain
@@ -338,6 +339,15 @@ class manipulation_manager(object): # manipulation manager
 
     # Jacobian helper for velocity control.
     self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
+    # Cache joint order Baxter expects (s0, s1, e0, e1, w0, w1, w2).
+    self._joint_names = list(getattr(self.bax_kdl, "_joint_names", self._left_arm.joint_names()))
+    # Sanity check: KDL joint order must match Limb joint order.
+    limb_order = list(self._left_arm.joint_names())
+    if self._joint_names != limb_order:
+      rospy.logwarn("KDL joint order (%s) differs from Limb order (%s); velocity mapping could be wrong",
+                    self._joint_names, limb_order)
+    else:
+      rospy.loginfo("Joint order OK: %s", self._joint_names)
 
     # rospy.init_node("rsdk_ik_service_client")
     if MOVEIT_IK_SERVICE_ENABLED:
@@ -347,15 +357,6 @@ class manipulation_manager(object): # manipulation manager
       # MoveIt IK service (compute_ik)
       self.moveit_ik_ns = MOVEIT_IK_NS
       self.moveit_iksvc = rospy.ServiceProxy(self.moveit_ik_ns, GetPositionIK)
-      # Cache joint order Baxter expects (s0, s1, e0, e1, w0, w1, w2).
-      self._joint_names = list(getattr(self.bax_kdl, "_joint_names", self._left_arm.joint_names()))
-      # Sanity check: KDL joint order must match Limb joint order.
-      limb_order = list(self._left_arm.joint_names())
-      if self._joint_names != limb_order:
-        rospy.logwarn("KDL joint order (%s) differs from Limb order (%s); velocity mapping could be wrong",
-                      self._joint_names, limb_order)
-      else:
-        rospy.loginfo("Joint order OK: %s", self._joint_names)
 
 
     # -----------------------------  Create Navigator I/O
@@ -377,6 +378,7 @@ class manipulation_manager(object): # manipulation manager
     self.KO = TCP_KO # orientation gain
     self.dist_tol = TCP_DIST_TOL # 5 cm
     self.rot_tol = TCP_ROT_TOL # ~30 degrees
+    self.dist_step = TCP_DIST_STEP # 1 cm
     self._pub_rate.publish(self.control_rate)
 
   def mov_wp_jacobian(self, wp, dbgr):
