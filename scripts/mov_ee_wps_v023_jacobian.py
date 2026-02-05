@@ -387,8 +387,12 @@ class manipulation_manager(object): # manipulation manager
     tar_xyzxyzw = np.hstack((np.array(wp.get("tcp_xyz")), np.array(wp.get("tcp_xyzw"))))
     # x_err_tol = 0.01
     # pdb.set_trace()
+
     cur_pose = self._left_arm.endpoint_pose()
-    cur_xyzxyzw = np.hstack((np.array(cur_pose["position"]), np.array(cur_pose["orientation"])))
+    cur_xyz  = np.array(cur_pose["position"])
+    cur_xyzw = np.array(cur_pose["orientation"])
+    # cur_xyzw_prev = cur_xyzw.copy()
+    cur_xyzxyzw = np.hstack((cur_xyz, cur_xyzw))
     j_angles = self._left_arm.joint_angles()
     # q = np.array(j_angles.values())
     err_mag = np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)
@@ -402,13 +406,13 @@ class manipulation_manager(object): # manipulation manager
 
       cur_xyzw = np.array(cur_pose["orientation"])
       tar_u_xyzxyzw = tar_xyzxyzw.copy()
-      tar_u_xyzxyzw[3:] = unroll_tar_quat(cur_xyzw, tar_xyzxyzw[3:])
-
+      tar_u_xyzxyzw[3:] = self.unroll_tar_quat(cur_xyzw, tar_xyzxyzw[3:])
+      # cur_xyzw_prev = cur_xyzw.copy()
       cur_xyzxyzw = np.hstack((np.array(cur_pose["position"]), np.array(cur_pose["orientation"])))
 
       # x_dot = ((tar_xyzxyzw - cur_xyzxyzw)/np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)) * self.dist_step
-      x_dot_xyz = ((tar_xyzxyzw[:3] - cur_xyzxyzw[:3])/np.linalg.norm(tar_xyzxyzw[:3] - cur_xyzxyzw[:3])) * self.dist_step
-      x_dot_xyzw = ((tar_xyzxyzw[3:] - cur_xyzxyzw[3:])/np.linalg.norm(tar_xyzxyzw[3:] - cur_xyzxyzw[3:])) * self.quat_step
+      x_dot_xyz = ((tar_u_xyzxyzw[:3] - cur_xyzxyzw[:3])/np.linalg.norm(tar_u_xyzxyzw[:3] - cur_xyzxyzw[:3])) * self.dist_step
+      x_dot_xyzw = ((tar_u_xyzxyzw[3:] - cur_xyzxyzw[3:])/np.linalg.norm(tar_u_xyzxyzw[3:] - cur_xyzxyzw[3:])) * self.quat_step
       x_dot = np.hstack((x_dot_xyz, x_dot_xyzw))
 
       x_dot = x_dot.reshape((-1,1))
@@ -441,7 +445,16 @@ class manipulation_manager(object): # manipulation manager
     return quat if quat[3] >= 0.0 else -quat
 
   def unroll_tar_quat(self, cur_xyzw, tar_xyzw):
+    n_tar_xyzw = np.array(tar_xyzw)
+    # Make initial rotation be the "short way around"
+    n_tar_xyzw = self.quat_abs(n_tar_xyzw)
 
+    # If more than 180 degrees away from current frame
+    # rotation then flip to opposite hemisphere
+    if np.dot(n_tar_xyzw, cur_xyzw) < 0.0:
+        n_tar_xyzw = -n_tar_xyzw
+
+    return n_tar_xyzw
 
 # void quat_unroll_inplace(slice1d<quat> rotations)
 # {
