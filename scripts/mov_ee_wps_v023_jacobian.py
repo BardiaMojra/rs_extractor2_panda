@@ -73,6 +73,10 @@ from std_msgs.msg import (
     UInt16,
 )
 
+
+np.set_printoptions(formatter={'float': '{:.2g}'.format})
+
+
 # ---------------------------------------------------------------------------
 # DESCRIPTION
 # ---------------------------------------------------------------------------
@@ -100,6 +104,7 @@ accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 # USE_RPY = True
 CONTROL_FREQ_HZ = 100 # Hz
 FULL_JSPACE_ENABLE = False
+# FULL_JSPACE_ENABLE = True
 TCP_ROT_TOL = 0.50 # ~30 degrees
 TCP_DIST_TOL = .05 # 5 cm
 TCP_DIST_STEP = 0.01 # 1 cm
@@ -209,7 +214,7 @@ class debug_publisher(object):
     #           /debug/xyz_err/data[0] /debug/xyz_err/data[1] /debug/xyz_err/data[2]
     self.pub_cur_xyzxyzw  = rospy.Publisher('/debug/cur_xyzxyzw', Float64MultiArray, queue_size=10)
     self.pub_tar_xyzxyzw  = rospy.Publisher('/debug/tar_xyzxyzw', Float64MultiArray, queue_size=10)
-
+    self.pub_arm_jpsj_mat = rospy.Publisher('/debug/arm_jpsj_mat', Float64MultiArray, queue_size=10)
     # Array topic: pose = [x, y, z]
     # self.pub_cur_pos_xyz  = rospy.Publisher('/debug/cur_pos_xyz', Float64MultiArray, queue_size=10)
     # self.pub_tar_pos_xyz  = rospy.Publisher('/debug/tar_pos_xyz', Float64MultiArray, queue_size=10)
@@ -242,6 +247,7 @@ class debug_publisher(object):
 
     self.layout_cur_tcp_xyzxyzw  = self.make_layout("xyzxyzw", 7)
     self.layout_tar_tcp_xyzxyzw  = self.make_layout("xyzxyzw", 7)
+    self.layout_arm_jpsj_mat  = self.make_layout("mat", 36)
 
 
     # self.layout_cur_tcp_xyz  = self.make_layout("xyz", 3)
@@ -272,17 +278,20 @@ class debug_publisher(object):
     msg = Float64MultiArray()
     msg.layout.dim = layout
     msg.layout.data_offset = 0
-    msg.data = [float(v) for v in data_list]
+    # Flatten any nested lists/arrays (e.g., matrices) so Float64MultiArray gets scalars
+    msg.data = np.asarray(data_list, dtype=float).ravel().tolist()
     pub.publish(msg)
 
 
   def publish_nbg(self, err_mag,
                         tar_xyzxyzw,
-                        cur_xyzxyzw):
+                        cur_xyzxyzw,
+                        jpsj_mat):
     # publish floats
     self.pub_x_err.publish(Float64(err_mag))
     self.pub_array(self.pub_tar_xyzxyzw, self.layout_tar_tcp_xyzxyzw, tar_xyzxyzw)
     self.pub_array(self.pub_cur_xyzxyzw, self.layout_cur_tcp_xyzxyzw, cur_xyzxyzw)
+    self.pub_array(self.pub_arm_jpsj_mat, self.layout_arm_jpsj_mat, jpsj_mat)
 
 
 
@@ -379,7 +388,7 @@ class manipulation_manager(object): # manipulation manager
     self.dist_tol = TCP_DIST_TOL # 5 cm
     self.rot_tol = TCP_ROT_TOL # ~30 degrees
     self.dist_step = TCP_DIST_STEP # 1 cm
-    self.quat_step = TCP_DIST_STEP *5
+    self.quat_step = TCP_DIST_STEP * 0 #5
     self._pub_rate.publish(self.control_rate)
 
   def mov_wp_jacobian(self, wp, dbgr):
@@ -420,6 +429,11 @@ class manipulation_manager(object): # manipulation manager
       j_angles = self._left_arm.joint_angles()
       # q = np.array(j_angles.values())# j_mppinv = self.get_jacobian_mppinv(q)
       j_pinv = self.bax_kdl.jacobian_pseudo_inverse(j_angles)
+      jpsj_mat = np.dot(self.bax_kdl.jacobian(), self.bax_kdl.jacobian_pseudo_inverse())
+      jpsj_mat = list(jpsj_mat)
+      # pdb.set_trace()
+      # self.bax_kdl.
+
       q_dot = np.dot(j_pinv, x_dot)
       # q = q + (j_pinv @ x_dot)
       cmd = self.make_jvel_cmd(q_dot)
@@ -435,8 +449,9 @@ class manipulation_manager(object): # manipulation manager
     # pdb.set_trace()
       dbgr.publish_nbg(
                         err_mag,
-                        tar_xyzxyzw,
-                        cur_xyzxyzw
+                        tar_u_xyzxyzw,
+                        cur_xyzxyzw,
+                        jpsj_mat
       )
 
     return
