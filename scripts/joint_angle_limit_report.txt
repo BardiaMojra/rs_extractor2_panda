@@ -1,0 +1,281 @@
+Loaded limits for 7 joints from /home/smerx/ros_ws/src/baxter_pykdl/scripts/baxter_urdf.xml
+
+Waypoint 0 (init):
+  left_s0: -0.8260 rad (-47.33 deg)
+  left_s1: -0.4360 rad (-24.98 deg)
+  left_e0: 1.7879 rad (102.44 deg)
+  left_e1: 1.7273 rad (98.96 deg)
+  left_w0: -2.2975 rad (-131.64 deg)
+  left_w1: 0.5051 rad (28.94 deg)
+  left_w2: 0.6638 rad (38.03 deg)
+  No joint limit violations.
+
+Waypoint 1 (l1):
+  left_s0: 0.0855 rad (4.90 deg)
+  left_s1: -0.0161 rad (-0.92 deg)
+  left_e0: 1.9616 rad (112.39 deg)
+  left_e1: 0.8897 rad (50.98 deg)
+  left_w0: 0.6312 rad (36.17 deg)
+  left_w1: -0.4487 rad (-25.71 deg)
+  left_w2: -3.0427 rad (-174.33 deg)
+  No joint limit violations.
+
+Waypoint 2 (l2):
+  left_s0: -0.3950 rad (-22.63 deg)
+  left_s1: 0.1292 rad (7.40 deg)
+  left_e0: 2.0091 rad (115.11 deg)
+  left_e1: 1.7721 rad (101.54 deg)
+  left_w0: 0.3405 rad (19.51 deg)
+  left_w1: -0.7470 rad (-42.80 deg)
+  left_w2: -2.8114 rad (-161.08 deg)
+  No joint limit violations.
+
+Waypoint 3 (l3):
+  left_s0: -0.6677 rad (-38.25 deg)
+  left_s1: 0.1361 rad (7.80 deg)
+  left_e0: 2.2657 rad (129.81 deg)
+  left_e1: 2.1936 rad (125.68 deg)
+  left_w0: 0.7148 rad (40.96 deg)
+  left_w1: -1.1409 rad (-65.37 deg)
+  left_w2: -2.9253 rad (-167.61 deg)
+  No joint limit violations.
+
+Waypoint 4 (l4):
+  left_s0: 0.2163 rad (12.39 deg)
+  left_s1: 0.1189 rad (6.81 deg)
+  left_e0: 2.3048 rad (132.06 deg)
+  left_e1: 0.6101 rad (34.96 deg)
+  left_w0: 0.3705 rad (21.23 deg)
+  left_w1: -0.3674 rad (-21.05 deg)
+  left_w2: -3.0542 rad (-174.99 deg)
+  No joint limit violations.
+
+Waypoint 5 (l5):
+  left_s0: -0.1323 rad (-7.58 deg)
+  left_s1: 0.3666 rad (21.01 deg)
+  left_e0: 1.9673 rad (112.72 deg)
+  left_e1: 1.4818 rad (84.90 deg)
+  left_w0: -0.0261 rad (-1.49 deg)
+  left_w1: -0.7233 rad (-41.44 deg)
+  left_w2: -2.6074 rad (-149.39 deg)
+  No joint limit violations.
+
+Waypoint 6 (l6):
+  left_s0: -0.4663 rad (-26.72 deg)
+  left_s1: -0.0383 rad (-2.20 deg)
+  left_e0: 1.9221 rad (110.13 deg)
+  left_e1: 2.1407 rad (122.65 deg)
+  left_w0: 0.4629 rad (26.52 deg)
+  left_w1: -1.0496 rad (-60.14 deg)
+  left_w2: -2.5004 rad (-143.26 deg)
+  No joint limit violations.
+
+Waypoint 7 (l7):
+  left_s0: 0.2132 rad (12.22 deg)
+  left_s1: 0.3823 rad (21.91 deg)
+  left_e0: 2.0130 rad (115.33 deg)
+  left_e1: 0.6308 rad (36.15 deg)
+  left_w0: -0.7463 rad (-42.76 deg)
+  left_w1: -0.1135 rad (-6.50 deg)
+  left_w2: -1.9497 rad (-111.71 deg)
+  No joint limit violations.
+
+Waypoint 8 (l8):
+  left_s0: -0.1588 rad (-9.10 deg)
+  left_s1: 0.4659 rad (26.70 deg)
+  left_e0: 1.7219 rad (98.66 deg)
+  left_e1: 1.5750 rad (90.24 deg)
+  left_w0: -0.2312 rad (-13.25 deg)
+  left_w1: -0.7915 rad (-45.35 deg)
+  left_w2: -2.1000 rad (-120.32 deg)
+  No joint limit violations.
+
+Waypoint 9 (l9):
+  left_s0: -0.3620 rad (-20.74 deg)
+  left_s1: 0.4824 rad (27.64 deg)
+  left_e0: 1.4657 rad (83.98 deg)
+  left_e1: 1.9163 rad (109.80 deg)
+  left_w0: -0.5465 rad (-31.31 deg)
+  left_w1: -1.0289 rad (-58.95 deg)
+  left_w2: -1.9750 rad (-113.16 deg)
+  No joint limit violations.
+
+Waypoint 10 (c1):
+  left_s0: 0.0004 rad (0.02 deg)
+  left_s1: -0.3793 rad (-21.73 deg)
+  left_e0: 1.5432 rad (88.42 deg)
+  left_e1: 0.5680 rad (32.54 deg)
+  left_w0: -1.5156 rad (-86.84 deg)
+  left_w1: 0.3026 rad (17.34 deg)
+  left_w2: -0.6638 rad (-38.03 deg)
+  No joint limit violations.
+
+Waypoint 11 (c2):
+  left_s0: -0.5461 rad (-31.29 deg)
+  left_s1: -0.4391 rad (-25.16 deg)
+  left_e0: 1.7951 rad (102.85 deg)
+  left_e1: 1.2759 rad (73.10 deg)
+  left_w0: -1.4780 rad (-84.68 deg)
+  left_w1: 0.4740 rad (27.16 deg)
+  left_w2: -0.4452 rad (-25.51 deg)
+  No joint limit violations.
+
+Waypoint 12 (c3):
+  left_s0: -0.9526 rad (-54.58 deg)
+  left_s1: -0.3237 rad (-18.54 deg)
+  left_e0: 2.1177 rad (121.33 deg)
+  left_e1: 1.8983 rad (108.76 deg)
+  left_w0: -1.6452 rad (-94.26 deg)
+  left_w1: 0.6611 rad (37.88 deg)
+  left_w2: 0.0268 rad (1.54 deg)
+  No joint limit violations.
+
+Waypoint 13 (c4):
+  left_s0: -0.0548 rad (-3.14 deg)
+  left_s1: 0.0993 rad (5.69 deg)
+  left_e0: 2.2277 rad (127.64 deg)
+  left_e1: 0.7175 rad (41.11 deg)
+  left_w0: -1.8707 rad (-107.18 deg)
+  left_w1: 0.3102 rad (17.78 deg)
+  left_w2: -0.9637 rad (-55.22 deg)
+  No joint limit violations.
+
+Waypoint 14 (c5):
+  left_s0: -0.6351 rad (-36.39 deg)
+  left_s1: -0.5016 rad (-28.74 deg)
+  left_e0: 1.4945 rad (85.63 deg)
+  left_e1: 1.3948 rad (79.91 deg)
+  left_w0: -1.0097 rad (-57.85 deg)
+  left_w1: 0.1012 rad (5.80 deg)
+  left_w2: -0.6565 rad (-37.62 deg)
+  No joint limit violations.
+
+Waypoint 15 (c6):
+  left_s0: -1.2352 rad (-70.77 deg)
+  left_s1: -0.7375 rad (-42.25 deg)
+  left_e0: 1.7127 rad (98.13 deg)
+  left_e1: 2.0709 rad (118.65 deg)
+  left_w0: -0.4625 rad (-26.50 deg)
+  left_w1: -0.1641 rad (-9.40 deg)
+  left_w2: -0.8268 rad (-47.37 deg)
+  No joint limit violations.
+
+Waypoint 16 (c7):
+  left_s0: 0.0368 rad (2.11 deg)
+  left_s1: 0.1127 rad (6.46 deg)
+  left_e0: 1.7464 rad (100.06 deg)
+  left_e1: 0.4468 rad (25.60 deg)
+  left_w0: -1.2962 rad (-74.27 deg)
+  left_w1: 0.0759 rad (4.35 deg)
+  left_w2: -0.9392 rad (-53.81 deg)
+  No joint limit violations.
+
+Waypoint 17 (c8):
+  left_s0: -0.6163 rad (-35.31 deg)
+  left_s1: 0.5538 rad (31.73 deg)
+  left_e0: 1.8450 rad (105.71 deg)
+  left_e1: 1.4557 rad (83.41 deg)
+  left_w0: -2.4958 rad (-143.00 deg)
+  left_w1: 0.2197 rad (12.59 deg)
+  left_w2: 0.2719 rad (15.58 deg)
+  No joint limit violations.
+
+Waypoint 18 (c9):
+  left_s0: -0.8698 rad (-49.83 deg)
+  left_s1: 0.0084 rad (0.48 deg)
+  left_e0: 1.1965 rad (68.55 deg)
+  left_e1: 1.8189 rad (104.22 deg)
+  left_w0: -0.7233 rad (-41.44 deg)
+  left_w1: -0.5120 rad (-29.33 deg)
+  left_w2: -1.4734 rad (-84.42 deg)
+  No joint limit violations.
+
+Waypoint 19 (r1):
+  left_s0: -0.1967 rad (-11.27 deg)
+  left_s1: -0.2470 rad (-14.15 deg)
+  left_e0: 1.8768 rad (107.53 deg)
+  left_e1: 0.4483 rad (25.69 deg)
+  left_w0: -1.0048 rad (-57.57 deg)
+  left_w1: 0.2991 rad (17.14 deg)
+  left_w2: -1.4722 rad (-84.35 deg)
+  No joint limit violations.
+
+Waypoint 20 (r2):
+  left_s0: -0.7754 rad (-44.43 deg)
+  left_s1: -0.2658 rad (-15.23 deg)
+  left_e0: 1.8891 rad (108.24 deg)
+  left_e1: 1.1505 rad (65.92 deg)
+  left_w0: -1.2375 rad (-70.91 deg)
+  left_w1: 0.4115 rad (23.58 deg)
+  left_w2: -0.9476 rad (-54.29 deg)
+  No joint limit violations.
+
+Waypoint 21 (r3):
+  left_s0: -1.0795 rad (-61.85 deg)
+  left_s1: -0.3390 rad (-19.42 deg)
+  left_e0: 1.9493 rad (111.69 deg)
+  left_e1: 1.5075 rad (86.37 deg)
+  left_w0: -1.2349 rad (-70.75 deg)
+  left_w1: 0.4487 rad (25.71 deg)
+  left_w2: -0.7739 rad (-44.34 deg)
+  No joint limit violations.
+
+Waypoint 22 (r4):
+  left_s0: -0.1346 rad (-7.71 deg)
+  left_s1: -0.0418 rad (-2.40 deg)
+  left_e0: 2.1399 rad (122.61 deg)
+  left_e1: 0.4556 rad (26.10 deg)
+  left_w0: -1.4013 rad (-80.29 deg)
+  left_w1: 0.2531 rad (14.50 deg)
+  left_w2: -1.4308 rad (-81.98 deg)
+  No joint limit violations.
+
+Waypoint 23 (r5):
+  left_s0: -0.5634 rad (-32.28 deg)
+  left_s1: 0.0383 rad (2.20 deg)
+  left_e0: 2.1598 rad (123.75 deg)
+  left_e1: 0.9810 rad (56.21 deg)
+  left_w0: -1.8043 rad (-103.38 deg)
+  left_w1: 0.6006 rad (34.41 deg)
+  left_w2: -0.7831 rad (-44.87 deg)
+  No joint limit violations.
+
+Waypoint 24 (r6):
+  left_s0: -0.9564 rad (-54.80 deg)
+  left_s1: 0.0012 rad (0.07 deg)
+  left_e0: 1.9558 rad (112.06 deg)
+  left_e1: 1.4419 rad (82.62 deg)
+  left_w0: -1.7917 rad (-102.66 deg)
+  left_w1: 0.5388 rad (30.87 deg)
+  left_w2: -0.3674 rad (-21.05 deg)
+  No joint limit violations.
+
+Waypoint 25 (r7):
+  left_s0: -0.2543 rad (-14.57 deg)
+  left_s1: 0.2339 rad (13.40 deg)
+  left_e0: 2.0456 rad (117.20 deg)
+  left_e1: 0.5887 rad (33.73 deg)
+  left_w0: 0.7712 rad (44.19 deg)
+  left_w1: -0.0821 rad (-4.70 deg)
+  left_w2: -3.0242 rad (-173.28 deg)
+  No joint limit violations.
+
+Waypoint 26 (r8):
+  left_s0: -0.7244 rad (-41.51 deg)
+  left_s1: 0.1998 rad (11.45 deg)
+  left_e0: 1.8484 rad (105.91 deg)
+  left_e1: 1.5194 rad (87.06 deg)
+  left_w0: 0.4264 rad (24.43 deg)
+  left_w1: -0.3965 rad (-22.72 deg)
+  left_w2: -2.8382 rad (-162.62 deg)
+  No joint limit violations.
+
+Waypoint 27 (r9):
+  left_s0: -1.0765 rad (-61.68 deg)
+  left_s1: -0.0575 rad (-3.30 deg)
+  left_e0: 1.6866 rad (96.64 deg)
+  left_e1: 1.8404 rad (105.45 deg)
+  left_w0: 0.6703 rad (38.41 deg)
+  left_w1: -0.4671 rad (-26.76 deg)
+  left_w2: -2.7224 rad (-155.98 deg)
+  No joint limit violations.
