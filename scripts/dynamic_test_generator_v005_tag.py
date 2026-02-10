@@ -45,13 +45,15 @@ except ImportError:
 # CONFIGURATION
 # ---------------------------------------------------------------------------
 
-NUM_TESTS = 100 # Number of tests (pairs) to sample
+NUM_TESTS = 5 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
-SESSION_NAME = "dataset_session_003" #_dev_" # + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
+SESSION_NAME = "dataset_session_004_newformat" #_dev_" # + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions #
-
+TEST_LEN = 3
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
+TCP_SPEED = 0.1 # m/s
+TCP_ACCEL = 0.1 # m/s^2
 # Default orientation (same for all waypoints)
 # rot_x, rot_y, rot_z, rot_w = -0.58, 0.41, 0.27, 0.65
 
@@ -80,6 +82,11 @@ b1 = [0.16414 , 0.25408, 0.12935]
 b2 = [0.059559, 0.302181, 0.108142]
 b3 = [0.004151, 0.245974, 0.146156]
 ARM_BASE_XYZ = [b1[0]-b2[0], b1[1]-b2[1], b1[2]-b2[2]]
+
+# visual pcd crop bounds (in world frame)
+CROP_X_MIN, CROP_X_MAX = 0.1, 0.9
+CROP_Y_MIN, CROP_Y_MAX = 0.85, 1.8
+CROP_Z_MIN, CROP_Z_MAX = 0.0, 1.0
 
 # ---------------------------------------------------------------------------
 # WAYPOINT DEFINITIONS (27 XYZ points)
@@ -119,8 +126,8 @@ ARM_BASE_XYZ = [b1[0]-b2[0], b1[1]-b2[1], b1[2]-b2[2]]
 
 
 wpoint_labels = ["wp_number", "wp_name", "tcp_pose_x", "tcp_pose_y", "tcp_pose_z", "tcp_ort_x", "tcp_ort_y", "tcp_ort_z", "tcp_ort_w",
-                           "ja_left_e0", "ja_left_e1", "ja_left_s0", "ja_left_s1", "ja_left_w0", "ja_left_w1", "ja_left_w2"]
-
+                           "left_e0", "left_e1", "left_s0", "left_s1", "left_w0", "left_w1", "left_w2"]
+# static tcp orientation: -0.575703, 0.454212, 0.260173, 0.628146
 l1 = [ 1,  "l1", 0.290560, 1.366453, 0.516789, -0.575703, 0.454212, 0.260173, 0.628146, 1.9615779325084728, 0.88970885697354,    0.08551942892461181, -0.0161067982727968, 0.6312330942148477, -0.4486893804564835, -3.0426508927707183]
 l2 = [ 2,  "l2", 0.315034, 1.146965, 0.567392, -0.575703, 0.454212, 0.260173, 0.628146, 2.0091313369329207, 1.7721313052046241, -0.39500005288049406,  0.1292378813793461, 0.3405437349105618, -0.7470486437001965, -2.811403288996992]
 l3 = [ 3,  "l3", 0.353499, 0.946897, 0.592015, -0.575703, 0.454212, 0.260173, 0.628146, 2.265689623706756,  2.1935925266761416, -0.6676651379271263,   0.1361407949248304, 0.7148350471546028, -1.1408982109897765, -2.925301362497484]
@@ -187,28 +194,28 @@ class waypoint_obj:
   def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
     self.wp_number = int(wp_number)
     self.wp_name = wp_name
-    self.startend = startend # "start" or "end"
+    # self.startend = startend # "start" or "end"
     self.tcp_xyz = tcp_xyz
     self.tcp_xyzw = tcp_xyzw
     self.joint_angles = joint_angles
     self.jointangle_labels = jointangle_labels
-    self.wp_xyzxyzwja6d = tcp_xyz + tcp_xyzw + joint_angles
+    # self.wp_xyzxyzwja6d = tcp_xyz + tcp_xyzw + joint_angles
 
     print("Created waypoint_obj: %s" % self.wp_name)
-    print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
+    # print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
     # pdb.set_trace()
 
 class dyn_test_obj:
-  def __init__(self, test_name, wp_start, wp_end, ):
+  def __init__(self, test_name, wp_list, wp_init):
     self.test_name = test_name
-    self.wp_start = wp_start
-    self.wp_end = wp_end
-    self.wp_pair = [wp_start[0], wp_end[0]]
+    # self.wp_start = wp_start
+    # self.wp_end = wp_end
+    self.wp_set = wp_list
     self.wp_init = wp_init
-    self.tcp_speed = 0.1  # m/s
-    self.tcp_accel = 0.1  # m/s^2
-    self.testrun_loop = 3  # number of times to repeat the test
-    self.waypoint_loop = 5  # number of times to repeat the waypoint motion within a test run
+    self.tcp_speed = TCP_SPEED  # m/s
+    self.tcp_accel = TCP_ACCEL  # m/s^2
+    self.testrun_loop = TESTRUN_LOOP  # number of times to repeat the test
+    self.waypoint_loop = WAYPOINT_LOOP  # number of times to repeat the waypoint motion within a test run
 
 def _normalize_waypoint_entry(entry):
   """
@@ -222,8 +229,8 @@ def _normalize_waypoint_entry(entry):
         "tcp_xyz": [float(v) for v in entry.tcp_xyz],
         "tcp_xyzw": [float(v) for v in entry.tcp_xyzw],
         "joint_angles": [float(v) for v in entry.joint_angles],
-        "jointangle_labels": list(entry.jointangle_labels),
-        "wp_xyzxyzwja6d": [float(v) for v in entry.wp_xyzxyzwja6d]
+        "jointangle_labels": list(entry.jointangle_labels)
+        # "wp_xyzxyzwja6d": [float(v) for v in entry.wp_xyzxyzwja6d]
     }
   if isinstance(entry, dict):
     return {
@@ -233,7 +240,7 @@ def _normalize_waypoint_entry(entry):
         "tcp_xyzw": [float(v) for v in entry["tcp_xyzw"]],
         "joint_angles": [float(v) for v in entry["joint_angles"]],
         "jointangle_labels": list(entry.get("jointangle_labels", jointangle_labels)),
-        "wp_xyzxyzwja6d": [float(v) for v in entry["wp_xyzxyzwja6d"]],
+        # "wp_xyzxyzwja6d": [float(v) for v in entry["wp_xyzxyzwja6d"]],
     }
   if not isinstance(entry, (list, tuple)) or len(entry) < 8:
     raise ValueError("Waypoint entry must include name, pose, and joint angles, and wp_xyzxyzwja6d")
@@ -245,7 +252,7 @@ def _normalize_waypoint_entry(entry):
       "tcp_xyzw": [float(entry[5]), float(entry[6]), float(entry[7]), float(entry[8])],
       "joint_angles": [float(v) for v in entry[9:9 + len(jointangle_labels)]],
       "jointangle_labels": jointangle_labels,
-      "wp_xyzxyzwja6d": [float(v) for v in entry[2:5]] + [float(v) for v in entry[5:9]] + [float(v) for v in entry[9:9 + len(jointangle_labels)]]
+      # "wp_xyzxyzwja6d": [float(v) for v in entry[2:5]] + [float(v) for v in entry[5:9]] + [float(v) for v in entry[9:9 + len(jointangle_labels)]]
   }
 
 # Normalized waypoint lookups
@@ -282,7 +289,7 @@ def waypoint_to_dict(wp):
           "tcp_xyzw": wp_norm["tcp_xyzw"],
           "joint_angles": wp_norm["joint_angles"],
           "jointangle_labels": wp_norm["jointangle_labels"],
-          "wp_xyzxyzwja6d": wp_norm["tcp_xyz"] + wp_norm["tcp_xyzw"] + wp_norm["joint_angles"],
+          # "wp_xyzxyzwja6d": wp_norm["tcp_xyz"] + wp_norm["tcp_xyzw"] + wp_norm["joint_angles"],
           }
 
 
@@ -304,19 +311,44 @@ def joint_angles_to_dict(joint_values):
 #   return wp_norm
 
 
-def write_test_summary(config_dir, test_list):
+def write_wps_table(config_dir, wps_by_name):
+  ensure_dir(config_dir)
+  wps_table_path = os.path.join(config_dir, "waypoints_table.csv")
+  with open(wps_table_path, "w") as f:
+    f.write("wp_number,wp_name,tcp_pose_x,tcp_pose_y,tcp_pose_z,tcp_ort_x,tcp_ort_y,tcp_ort_z,tcp_ort_w,left_e0,left_e1,left_s0,left_s1,left_w0,left_w1,left_w2")
+    for name, wp in wps_by_name.items():
+      f.write("\n%d,%s,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f" % (
+        wp["wp_number"],
+        wp["wp_name"],
+        wp["tcp_xyz"][0],
+        wp["tcp_xyz"][1],
+        wp["tcp_xyz"][2],
+        wp["tcp_xyzw"][0],
+        wp["tcp_xyzw"][1],
+        wp["tcp_xyzw"][2],
+        wp["tcp_xyzw"][3],
+        wp["joint_angles"][0],
+        wp["joint_angles"][1],
+        wp["joint_angles"][2],
+        wp["joint_angles"][3],
+        wp["joint_angles"][4],
+        wp["joint_angles"][5],
+        wp["joint_angles"][6],
+      ))
+  print("Waypoints table written to: %s", wps_table_path)
+  return wps_table_path
+
+def write_test_summary(config_dir, sess_name, num_tests, tests):
   ensure_dir(config_dir)
   summary_path = os.path.join(config_dir, "test_summary.yaml")
   with open(summary_path, "w") as f:
-    f.write("test set summary:\n")
-    for i, test in enumerate(test_list):
-      if isinstance(test, dyn_test_obj):
-        name = test.test_name
-        pair = test.wp_pair
-      else:
-        name = "test_%03d" % (i + 1)
-        pair = test
-      f.write("  [%03d] %s: %s\n" % (i+1, name, str(pair)))
+    f.write("session name: %s\n" % sess_name)
+    f.write("number of tests: %d\n" % num_tests)
+    f.write("tests:\n")
+
+    for i, test in enumerate(tests):
+      name = "test_%03d" % (i + 1)
+      f.write("  [%03d] %s: %s\n" % (i+1, name, str(test)))
   print("test summary yaml file written to: %s", summary_path)
   return
 
@@ -336,7 +368,7 @@ def write_test_cfg(config_dir, test_list):
             tcp_xyz=test_list[i].wp_init[2:5],
             tcp_xyzw=test_list[i].wp_init[5:9],
             joint_angles=test_list[i].wp_init[9:],
-            wp_xyzxyzwja6d=test_list[i].wp_init[2:5] + test_list[i].wp_init[5:9] + test_list[i].wp_init[9:],
+            # wp_xyzxyzwja6d=test_list[i].wp_init[2:5] + test_list[i].wp_init[5:9] + test_list[i].wp_init[9:],
           )),
           "wp_1": waypoint_to_dict(waypoint_obj(
               wp_number=test_list[i].wp_start[0],
@@ -345,7 +377,7 @@ def write_test_cfg(config_dir, test_list):
               tcp_xyz=test_list[i].wp_start[2:5],
               tcp_xyzw=test_list[i].wp_start[5:9],
               joint_angles=test_list[i].wp_start[9:],
-              wp_xyzxyzwja6d=test_list[i].wp_start[2:5] + test_list[i].wp_start[5:9] + test_list[i].wp_start[9:],
+              # wp_xyzxyzwja6d=test_list[i].wp_start[2:5] + test_list[i].wp_start[5:9] + test_list[i].wp_start[9:],
           )),
           "wp_2": waypoint_to_dict(waypoint_obj(
               wp_number=test_list[i].wp_end[0],
@@ -354,7 +386,7 @@ def write_test_cfg(config_dir, test_list):
               tcp_xyz=test_list[i].wp_end[2:5],
               tcp_xyzw=test_list[i].wp_end[5:9],
               joint_angles=test_list[i].wp_end[9:],
-              wp_xyzxyzwja6d=test_list[i].wp_end[2:5] + test_list[i].wp_end[5:9] + test_list[i].wp_end[9:],
+              # wp_xyzxyzwja6d=test_list[i].wp_end[2:5] + test_list[i].wp_end[5:9] + test_list[i].wp_end[9:],
           )),
           "tcp_speed": test_list[i].tcp_speed,
           "tcp_accel": test_list[i].tcp_accel,
@@ -643,8 +675,8 @@ def join_np_to_pcd(ref_pcd, points_np):
 
 def create_sphere_mesh( radius,
                           center,
-                          n_theta=50,
-                          n_phi=50):
+                          n_theta=70,
+                          n_phi=70):
     """
     Generate a spherical surface mesh as a point cloud.
     Parameters
@@ -808,6 +840,152 @@ def plot_scene_pcd_with_mesh_sphere(scene_pcd, sphere_np, save_dir, filename):
 
 
 
+def plot_scene_pcd_with_mesh_sphere_crop(scene_pcd, sphere_np, save_dir, filename):
+  """
+  #todo: add cropping box to focus on the region around the sphere, to reduce file size and improve visualization.
+  Plot scene point cloud + sphere overlay and save combined PCD (x,y,z,r,g,b).
+  scene_pcd: pypcd.PointCloud
+  sphere_np: Nx3 (xyz) or Nx6 (xyzrgb)
+  save_dir: directory (or file path; directory will be derived)
+  filename: output PCD filename
+  """
+  # Derive output directory
+  out_dir = save_dir
+  if save_dir.endswith('.pcd'):
+    out_dir = os.path.dirname(save_dir)
+  out_dir = out_dir if out_dir else "."
+  ensure_dir(out_dir)
+  pcd_path = os.path.join(out_dir, filename)
+
+  # 2. scatter plot 3D
+  # Convert scene PCD to xyzrgb np
+  x = scene_pcd.pc_data['x']
+  y = scene_pcd.pc_data['y']
+  z = scene_pcd.pc_data['z']
+  xyz = np.vstack((x, y, z)).T
+  if 'rgb' in scene_pcd.pc_data.dtype.names:
+    rgb_float = scene_pcd.pc_data['rgb'].view(np.float32)
+    rgb_uint32 = rgb_float.view(np.uint32)
+    r = np.asarray((rgb_uint32 >> 16) & 255, dtype=np.uint8)
+    g = np.asarray((rgb_uint32 >> 8) & 255, dtype=np.uint8)
+    b = np.asarray(rgb_uint32 & 255, dtype=np.uint8)
+    rgb = np.vstack((r, g, b)).T / 255.0
+  elif all(ch in scene_pcd.pc_data.dtype.names for ch in ('r', 'g', 'b')):
+    r = scene_pcd.pc_data['r']
+    g = scene_pcd.pc_data['g']
+    b = scene_pcd.pc_data['b']
+    rgb = np.vstack((r, g, b)).T
+  else:
+    rgb = np.tile(np.array([[0.5, 0.5, 0.5]]), (xyz.shape[0], 1))
+  scene_xyzrgb = np.hstack((xyz, rgb))
+
+  # 3. wire mesh sphere
+  # 4. save combined as PCD
+  # Normalize sphere input to xyzrgb
+  sphere_np = np.asarray(sphere_np)
+  if sphere_np.size == 0:
+    sphere_xyzrgb = np.zeros((0, 6))
+  elif sphere_np.shape[1] >= 6:
+    sphere_xyzrgb = sphere_np[:, :6]
+  else:
+    default_color = np.array([1.0, 0.4, 0.0])  # orange
+    colors = np.tile(default_color, (sphere_np.shape[0], 1))
+    sphere_xyzrgb = np.hstack((sphere_np[:, :3], colors))
+
+  # Crop scene and sphere independently so both saved PCD and visualization
+  # show exactly the same (cropped) region.
+  scene_xyzrgb_crop = crop_xyzrgb(scene_xyzrgb, CROP_X_MIN, CROP_X_MAX, CROP_Y_MIN, CROP_Y_MAX, CROP_Z_MIN, CROP_Z_MAX)
+  sphere_xyzrgb_crop = crop_xyzrgb(sphere_xyzrgb, CROP_X_MIN, CROP_X_MAX, CROP_Y_MIN, CROP_Y_MAX, CROP_Z_MIN, CROP_Z_MAX)
+
+  combinedn = np.vstack((scene_xyzrgb_crop, sphere_xyzrgb_crop))
+
+  def _pack_rgb(rgb_arr):
+    arr = np.asarray(rgb_arr, dtype=float)
+    if arr.ndim == 1:
+      arr = arr.reshape(1, -1)
+    if arr.size == 0:
+      return np.zeros((0,), dtype=np.float32)
+    if arr.shape[1] != 3:
+      raise ValueError("RGB array must have shape (N,3)")
+    if arr.max() > 2.0:
+      arr255 = np.clip(arr, 0, 255)
+    else:
+      arr255 = np.clip(arr * 255.0, 0, 255)
+    arr_uint = arr255.astype(np.uint32)
+    packed = (arr_uint[:, 0] << 16) | (arr_uint[:, 1] << 8) | arr_uint[:, 2]
+    return packed.view(np.float32)
+
+  # Save combined PCD (ASCII) with packed rgb field for compatibility
+  with open(pcd_path, "w") as f:
+    f.write("# .PCD v0.7 - Point Cloud Data file format\n")
+    f.write("VERSION 0.7\n")
+    f.write("FIELDS x y z rgb\n")
+    f.write("SIZE 4 4 4 4\n")
+    f.write("TYPE F F F F\n")
+    f.write("COUNT 1 1 1 1\n")
+    f.write("WIDTH %d\n" % combinedn.shape[0])
+    f.write("HEIGHT 1\n")
+    f.write("VIEWPOINT 0 0 0 1 0 0 0\n")
+    f.write("POINTS %d\n" % combinedn.shape[0])
+    f.write("DATA ascii\n")
+    packed_rgb = _pack_rgb(combinedn[:, 3:6])
+    # Write packed rgb float; use scientific notation to preserve bits
+    for (xv, yv, zv), rgb_val in zip(combinedn[:, :3], packed_rgb):
+      f.write("{:.6f} {:.6f} {:.6f} {:.9e}\n".format(xv, yv, zv, float(rgb_val)))
+
+  # Optional visualization
+  if HAVE_MPL and np is not None:
+    # Matplotlib (esp. older versions) expects a 1D list of per-point colors.
+    # Normalize to 0-1 and convert to tuples to avoid shape errors.
+    def _prep_colors(rgb_block):
+      arr = np.asarray(rgb_block, dtype=float)
+      if arr.size == 0:
+        return []
+      max_val = arr.max()
+      # Treat clearly 0-255 data by scaling; otherwise clamp normalized ranges.
+      if max_val > 2.0:
+        arr = arr / 255.0
+      arr = np.clip(arr, 0.0, 1.0)
+      return [tuple(row) for row in arr]
+
+    scene_colors = _prep_colors(scene_xyzrgb_crop[:, 3:6])
+
+    fig = plt.figure(figsize=(8, 6))
+    ax = fig.add_subplot(111, projection='3d')
+    ax.scatter(scene_xyzrgb_crop[:, 0], scene_xyzrgb_crop[:, 1], scene_xyzrgb_crop[:, 2],
+               c=scene_colors, s=4, alpha=0.6, label='scene (cropped)')
+    if sphere_xyzrgb_crop.size:
+      sphere_colors = _prep_colors(sphere_xyzrgb_crop[:, 3:6])
+      ax.scatter(sphere_xyzrgb_crop[:, 0], sphere_xyzrgb_crop[:, 1], sphere_xyzrgb_crop[:, 2],
+                 c=sphere_colors, s=4, alpha=0.4, label='sphere (cropped)')
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    ax.legend(loc='best')
+    plt.tight_layout()
+    png_path = os.path.join(out_dir, os.path.splitext(filename)[0] + ".png")
+    plt.savefig(png_path, dpi=150)
+    print("Saved scatter plot to %s" % png_path)
+    backend = matplotlib.get_backend().lower()
+    if backend.startswith('agg'):
+      print("Matplotlib backend '%s' is non-interactive; PNG saved only." % backend)
+    else:
+      plt.show(block=True)
+    plt.close(fig)
+
+  print("Saved combined scene + sphere PCD to %s" % pcd_path)
+  return pcd_path
+
+
+def crop_xyzrgb(combined, CROP_X_MIN, CROP_X_MAX, CROP_Y_MIN, CROP_Y_MAX, CROP_Z_MIN, CROP_Z_MAX):
+  mask = (
+    (combined[:, 0] >= CROP_X_MIN) & (combined[:, 0] <= CROP_X_MAX) &
+    (combined[:, 1] >= CROP_Y_MIN) & (combined[:, 1] <= CROP_Y_MAX) &
+    (combined[:, 2] >= CROP_Z_MIN) & (combined[:, 2] <= CROP_Z_MAX)
+  )
+  new_combined = combined[mask].copy()
+  return new_combined
+
 
 def main():
     # Set random seed if configured
@@ -816,7 +994,7 @@ def main():
 
 
     # 1. gen all pairs
-    all_pairs = list(itertools.combinations(wp_names, 2))
+    all_pairs = list(itertools.combinations(wp_names, TEST_LEN))
     num_pairs = len(all_pairs)
 
     print("Total unordered waypoint pairs available: %d" % num_pairs)
@@ -826,7 +1004,7 @@ def main():
                          % (NUM_TESTS, num_pairs))
 
     # 2. sampled pairs - uniform
-    sampled_pairs = random.sample(all_pairs, NUM_TESTS)
+    tests = random.sample(all_pairs, NUM_TESTS)
     print("Sampled %d pairs." % NUM_TESTS)
 
     # 3. Base session directory (e.g., ~/home/dynamic_tests/session_001)
@@ -845,6 +1023,7 @@ def main():
     # Shape (N, 3) so downstream scatter/PCD keep correct xyz and default colors
     all_waypoints = np.array([wp["tcp_xyz"] for wp in all_waypoints])
     # pdb.set_trace()
+    all_waypoints_xyzrgb = np.hstack((all_waypoints, np.tile(np.array([[1.0, 0.0, 0.0]]), (all_waypoints.shape[0], 1))))
 
     test_scene_pcd_dir = os.path.join(config_dir, "test_scene_reference.pcd")
     tcp_xmin, tcp_xmax = all_waypoints[:,0].min(), all_waypoints[:,0].max()
@@ -854,20 +1033,21 @@ def main():
 
     ref_pcd = load_pcd(REFERENCE_PCD_PATH)
     test_scene_pcd = join_np_to_pcd(ref_pcd, wps_boundbox_np)
-    test_scene_pcd = join_np_to_pcd(test_scene_pcd, all_waypoints)
+    test_scene_pcd = join_np_to_pcd(test_scene_pcd, all_waypoints_xyzrgb)
 
     arm_reach_bound_sphere_np = create_sphere_mesh(radius=ARM_REACH_RADIUS, center=ARM_BASE_XYZ)
 
     plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
+    plot_scene_pcd_with_mesh_sphere_crop(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds_crop.pcd")
 
-    write_test_summary(config_dir, sampled_pairs)
-    print("Wrote test summary YAML.")
+    write_wps_table(config_dir, WAYPOINTS_BY_NAME)
+    write_test_summary(config_dir, SESSION_NAME, NUM_TESTS, tests)
+    print("Wrote test summary and waypoint table to file.")
 
     # print("Entering pdb...")
     # print("all_waypoints:" + str(all_waypoints))
     # pdb.set_trace()
 
-    all_waypoints_xyzrgb = np.hstack((all_waypoints, np.tile(np.array([[0.6, 0.6, 0.6]]), (all_waypoints.shape[0], 1))))
     save_pointcloud_pcd(config_dir, all_waypoints_xyzrgb, "waypoints_pointcloud.pcd")
     # sav_pcd_from_xyzrgb(all_waypoints_xyzrgb, config_dir, "waypoints_pointcloud_color.pcd")
     # save_pointcloud_pcd(config_dir, all_waypoints, "waypoints_color_pointcloud.pcd")
@@ -875,7 +1055,7 @@ def main():
     save_scatter_plot(config_dir, all_waypoints, wp_names)
 
     # 4. For each sampled pair, create directory + JSON/YAML config
-    for idx, pair in enumerate(sampled_pairs, start=1):
+    for idx, wp_list in enumerate(tests, start=1):
       test_name = "test_%03d" % idx
       test_dir = os.path.join(session_dir, test_name)
       ensure_dir(test_dir)
@@ -883,23 +1063,26 @@ def main():
       # config_path = os.path.join(test_dir, "%s_config.json" % test_name)
       config_yaml_path = os.path.join(test_dir, "%s_config.yaml" % test_name)
 
-      wp1_name, wp2_name = pair
-      wp1_raw = WAYPOINTS_BY_NAME[wp1_name]
-      wp2_raw = WAYPOINTS_BY_NAME[wp2_name]
+      # wp1_name, wp2_name = wp_list
+      # wp1_raw = WAYPOINTS_BY_NAME[wp1_name]
+      # wp2_raw = WAYPOINTS_BY_NAME[wp2_name]
 
-      wp_init_dict = waypoint_to_dict(wp_init)
-      wp1_dict = waypoint_to_dict(wp1_raw)
-      wp2_dict = waypoint_to_dict(wp2_raw)
+      # wp_init_dict = waypoint_to_dict(wp_init)
+      # wp1_dict = waypoint_to_dict(wp1_raw)
+      # wp2_dict = waypoint_to_dict(wp2_raw)
 
 
       config_data = {
+          "test_id": idx,
           "test_name": test_name,
-          "wp_pair":"(%s, %s)" % (wp1_name, wp2_name),
+          "wp_list":" %s" % str(list(wp_list)),
+          "test_length": TEST_LEN,
           "waypoint_loop": WAYPOINT_LOOP,
           "testrun_loop": TESTRUN_LOOP,
-          "init_pose": wp_init_dict,
-          "wp1": wp1_dict,
-          "wp2": wp2_dict
+          "tcp_speed": TCP_SPEED,
+          "tcp_accel": TCP_ACCEL,# "init_pose": wp_init_dict,
+          # "wp1": wp1_dict,
+          # "wp2": wp2_dict
       }
 
       with open(config_yaml_path, "w") as f:
