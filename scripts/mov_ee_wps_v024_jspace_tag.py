@@ -86,7 +86,7 @@ DESCRIPTION = """ """
 # CONFIG
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-SESSION_DIR = "/home/smerx/bags/dataset_session_003/"
+SESSION_DIR = "/home/smerx/bags/dataset_session_004_newformat/"
 TEST_NAME = "test_001"
 script_name = os.path.basename(__file__)
 
@@ -147,26 +147,26 @@ DBGR_PUBLISH_RATE_HZ = 50  # Hz
 # ---------------------------------------------------------------------------
 
 # Stored waypoint order (matches the YAML files).
-# jointangle_labels = [
-#     'left_e0',
-#     'left_e1',
-#     'left_s0',
-#     'left_s1',
-#     'left_w0',
-#     'left_w1',
-#     'left_w2'
-# ]
-
-# Robot order (what the Baxter interfaces expect).
 jointangle_labels = [
-    'left_s0',
-    'left_s1',
     'left_e0',
     'left_e1',
+    'left_s0',
+    'left_s1',
     'left_w0',
     'left_w1',
     'left_w2'
 ]
+
+# Robot order (what the Baxter interfaces expect).
+# jointangle_labels = [
+#     'left_s0',
+#     'left_s1',
+#     'left_e0',
+#     'left_e1',
+#     'left_w0',
+#     'left_w1',
+#     'left_w2'
+# ]
 
 BLACK   = "\033[30m"
 RED     = "\033[31m"
@@ -517,15 +517,15 @@ class manipulation_manager(object): # manipulation manager
     self._left_arm.move_to_neutral()
     # self._right_arm.move_to_neutral()
 
-  def clean_shutdown(self):
-    print("\nExiting example...")
-    #return to normal
-    self._reset_control_modes()
-    self.set_neutral()
-    if not self._init_state:
-      print("Disabling robot...")
-      self._rs.disable()
-    return True
+  # def clean_shutdown(self):
+  #   print("\nExiting example...")
+  #   #return to normal
+  #   self._reset_control_modes()
+  #   # self.set_neutral()
+  #   if not self._init_state:
+  #     print("Disabling robot...")
+  #     self._rs.disable()
+  #   return True
 
   # def mov_wp_jacobian(self, wp, dbgr):
   #   rate = rospy.Rate(self.control_rate)
@@ -856,12 +856,12 @@ class manipulation_manager(object): # manipulation manager
         return False
       rate.sleep()
 
-  # def clean_shutdown(self):
-  #   print("\nExiting example...")
-  #   if not self._init_state:
-  #     print("Disabling robot...")
-  #     self._rs.disable()
-  #   return True
+  def clean_shutdown(self):
+    print("\nExiting example...")
+    if not self._init_state:
+      print("Disabling robot...")
+      self._rs.disable()
+    return True
 
 # ----------------------------------------------------- test config class
 class Test_Config:
@@ -929,11 +929,6 @@ class Test_Config:
       sys.exit(1)
 
     self.wp_list = wp_entries
-
-    pdb.set_trace()
-
-    # self.wp1, self.wp2 = wp_entries[0], wp_entries[1]
-    # self.wp_pair = "(%s, %s)" % (self.wp1.get("wp_name"), self.wp2.get("wp_name"))
 
     self.testrun_loop = int(test_obj.get('testrun_loop', 1))
     self.test_name = test_obj.get('test_name', self.test_name)
@@ -1005,7 +1000,7 @@ class Test_Config:
       raise ValueError("Waypoint entry must contain at least 3 values for xyz: %r" % (wp_entry,))
     return arr[:3]
 
-  def build_wp_stack_ls(self, wp1, wp2, init_pose, waypoint_loop):
+  def build_wp_stack_ls(self, wp_list, init_pose, waypoint_loop):
     # pdb.set_trace()
     # Stack waypoints for the given number of loops
     space = "      "
@@ -1014,10 +1009,9 @@ class Test_Config:
     stacked_wps.append(init_pose)  # add init pose at start
     wp_str += space+"(init_pose),\n"
     for i in range(waypoint_loop):
-      stacked_wps.append(wp1)
-      wp_str += space+"(%s),\n" % wp1.get("wp_name")
-      stacked_wps.append(wp2)
-      wp_str += space+"(%s),\n" % wp2.get("wp_name")
+      for wp in wp_list:
+        stacked_wps.append(wp)
+        wp_str += space+"(%s),\n" % wp.get("wp_name")
     stacked_wps.append(init_pose)  # add init pose at start
     wp_str += space+"(init_pose)\n"
     return stacked_wps, wp_str
@@ -1087,7 +1081,7 @@ class Test_Config:
     return
 
   def run_test(self):
-    stk_wps, stk_wp_str = self.build_wp_stack_ls(self.wp1, self.wp2, self.init_pose, self.waypoint_loop)
+    stk_wps, stk_wp_str = self.build_wp_stack_ls(self.wp_list, self.init_pose, self.waypoint_loop)
     # init arm and ros node
     rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, MOVER_NODE_NAME))
     rospy.init_node(MOVER_NODE_NAME, anonymous=True)
@@ -1107,28 +1101,28 @@ class Test_Config:
     print("%s test_cfg_yaml_path: %s%s%s" % (GREEN, CYAN, self.test_cfg_yaml_path, RESET))
     print("%s testrun_loop: %s%d%s" % (GREEN, CYAN, self.testrun_loop, RESET))
     print("%s waypoint_loop: %s%d%s" % (GREEN, CYAN, self.waypoint_loop, RESET))
-    print("%s wp_pair: %s%s%s" % (GREEN, CYAN, self.wp_pair, RESET))
+    print("%s wp_list: %s%s%s" % (GREEN, CYAN, [wp.get("wp_name") for wp in self.wp_list], RESET))
     print("%s stk_wp.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
     print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN,stk_wp_str, RESET))
 
 
-    # nbug
-    print("NBUG ======== ")
-    # print("[0963]> self.init_pose: %s" % str(self.init_pose))
-    print("[0964]> self.init_pose.get(xyz): %s" % str(self.init_pose.get("tcp_xyz")))
-    print("[0965]> self.init_pose.get(xyzw): %s" % str(self.init_pose.get("tcp_xyzw")))
+    # # nbug
+    # print("NBUG ======== ")
+    # # print("[0963]> self.init_pose: %s" % str(self.init_pose))
+    # print("[0964]> self.init_pose.get(xyz): %s" % str(self.init_pose.get("tcp_xyz")))
+    # print("[0965]> self.init_pose.get(xyzw): %s" % str(self.init_pose.get("tcp_xyzw")))
 
-    # print("[0967]> self.wp1: %s" % str(self.wp1))
-    print("[0967]> self.wp1.get(name): %s" % str(self.wp1.get("wp_name")))
-    print("[0968]> self.wp1.get(xyz): %s" % str(self.wp1.get("tcp_xyz")))
-    print("[0969]> self.wp1.get(xyzw): %s" % str(self.wp1.get("tcp_xyzw")))
+    # # print("[0967]> self.wp1: %s" % str(self.wp1))
+    # print("[0967]> self.wp1.get(name): %s" % str(self.wp1.get("wp_name")))
+    # print("[0968]> self.wp1.get(xyz): %s" % str(self.wp1.get("tcp_xyz")))
+    # print("[0969]> self.wp1.get(xyzw): %s" % str(self.wp1.get("tcp_xyzw")))
 
-    # print("[0971]> self.wp2: %s" % str(self.wp2))
-    print("[0968]> self.wp2.get(name): %s" % str(self.wp2.get("wp_name")))
-    print("[0968]> self.wp2.get(xyz): %s" % str(self.wp2.get("tcp_xyz")))
-    print("[0969]> self.wp2.get(xyzw): %s" % str(self.wp2.get("tcp_xyzw")))
+    # # print("[0971]> self.wp2: %s" % str(self.wp2))
+    # print("[0968]> self.wp2.get(name): %s" % str(self.wp2.get("wp_name")))
+    # print("[0968]> self.wp2.get(xyz): %s" % str(self.wp2.get("tcp_xyz")))
+    # print("[0969]> self.wp2.get(xyzw): %s" % str(self.wp2.get("tcp_xyzw")))
 
-    print("NBUG ======== end \n")
+    # print("NBUG ======== end \n")
 
 
     # prompt user to proceed with moving to init pose, press enter to continue, or ctrl-c to exit
@@ -1224,7 +1218,7 @@ class Test_Config:
     print("Test completed: %s" % self.test_name)
     print("Test complete. Exiting...")
     # pdb.set_trace()
-    manipulator.clean_shutdown()
+    # manipulator.clean_shutdown()
     rospy.on_shutdown(manipulator.clean_shutdown)
     rospy.loginfo("End of test: %s" % self.test_name)
     rospy.loginfo("[%s]:Shutting down node." % (script_name))
