@@ -100,9 +100,9 @@ limb = "left" # right or left
 MOVER_NODE_NAME = "baxter_ee_auto_mover_%s" % limb
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
 ROSBAG_TOPICS = " /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw "
-ROSBAG_NAME = TEST_NAME + ".bag"
-ROSBAG_PATH = os.path.join(SESSION_DIR, TEST_NAME, ROSBAG_NAME)
-ROSBAG_CMD = "rosbag record " + ROSBAG_TOPICS + " -O " + ROSBAG_PATH
+# ROSBAG_NAME = TEST_NAME + ".bag"
+# ROSBAG_PATH = os.path.join(SESSION_DIR, TEST_NAME, ROSBAG_NAME)
+# ROSBAG_CMD = "rosbag record " + ROSBAG_TOPICS + " -O " + ROSBAG_PATH
 
 ROS_RQT_TCP_POSE_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/position"
 ROS_RQT_TCP_ORIENTATION_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/orientation"
@@ -1192,12 +1192,17 @@ class Test_Config:
         sys.exit(0)
 
       # print joint angle record command and ros bag record command with proper output path and filename
-      traj_record_cmd = "rosrun baxter_tools joint_trajectory_recorder.py --lim b %s --output %s" % (limb, os.path.join(self.test_dir, "%s_%s_traj_record.csv" % (self.test_name, limb)))
-      rosbag_record_cmd = "rosbag record -O %s /robot/joint_states /robot/limb/%s/joint_command" % (os.path.join(self.test_dir, "%s_%s.bag" % (self.test_name, limb)), limb)
+
+      print("ROS RQT Pose CMD: \n%s\n" %  ROS_RQT_TCP_POSE_PLOT_CMD)
+      print("ROS RQT Orientation CMD: \n%s\n" %  ROS_RQT_TCP_ORIENTATION_PLOT_CMD)
+      print("ROS RQT Joint Angles CMD: \n%s\n" %  ROS_RQT_JOINTANGLES_PLOT_CMD)
+
+      traj_record_cmd = "rosrun baxter_examples joint_recorder.py -f %s" \
+        % (os.path.join(self.test_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(i + 1).zfill(3))))
+      rosbag_record_cmd = "rosbag record -O %s %s" \
+        % (os.path.join(self.test_dir, "%s_r%s.bag" % (self.test_name, str(i + 1).zfill(3))), ROSBAG_TOPICS)
       print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
       print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
-      # print("ROS RQT  ")
-
       try:
         cli_input = input(
           GREEN +
