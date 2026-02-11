@@ -311,11 +311,30 @@ def joint_angles_to_dict(joint_values):
 #   return wp_norm
 
 
-def write_wps_table(config_dir, wps_by_name):
+def write_wps_table(config_dir, wps_by_name, init_wp=None):
   ensure_dir(config_dir)
   wps_table_path = os.path.join(config_dir, "waypoints_table.csv")
   with open(wps_table_path, "w") as f:
     f.write("wp_number,wp_name,tcp_pose_x,tcp_pose_y,tcp_pose_z,tcp_ort_x,tcp_ort_y,tcp_ort_z,tcp_ort_w,left_e0,left_e1,left_s0,left_s1,left_w0,left_w1,left_w2")
+    if init_wp is not None:
+      f.write("\n%d,%s,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f" % (
+        init_wp["wp_number"],
+        init_wp["wp_name"],
+        init_wp["tcp_xyz"][0],
+        init_wp["tcp_xyz"][1],
+        init_wp["tcp_xyz"][2],
+        init_wp["tcp_xyzw"][0],
+        init_wp["tcp_xyzw"][1],
+        init_wp["tcp_xyzw"][2],
+        init_wp["tcp_xyzw"][3],
+        init_wp["joint_angles"][0],
+        init_wp["joint_angles"][1],
+        init_wp["joint_angles"][2],
+        init_wp["joint_angles"][3],
+        init_wp["joint_angles"][4],
+        init_wp["joint_angles"][5],
+        init_wp["joint_angles"][6],
+      ))
     for name, wp in wps_by_name.items():
       f.write("\n%d,%s,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f,%f" % (
         wp["wp_number"],
@@ -842,7 +861,6 @@ def plot_scene_pcd_with_mesh_sphere(scene_pcd, sphere_np, save_dir, filename):
 
 def plot_scene_pcd_with_mesh_sphere_crop(scene_pcd, sphere_np, save_dir, filename):
   """
-  #todo: add cropping box to focus on the region around the sphere, to reduce file size and improve visualization.
   Plot scene point cloud + sphere overlay and save combined PCD (x,y,z,r,g,b).
   scene_pcd: pypcd.PointCloud
   sphere_np: Nx3 (xyz) or Nx6 (xyzrgb)
@@ -1040,7 +1058,7 @@ def main():
     plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
     plot_scene_pcd_with_mesh_sphere_crop(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds_crop.pcd")
 
-    write_wps_table(config_dir, WAYPOINTS_BY_NAME)
+    write_wps_table(config_dir, WAYPOINTS_BY_NAME, INIT_WAYPOINT)
     write_test_summary(config_dir, SESSION_NAME, NUM_TESTS, tests)
     print("Wrote test summary and waypoint table to file.")
 
@@ -1071,16 +1089,15 @@ def main():
       # wp1_dict = waypoint_to_dict(wp1_raw)
       # wp2_dict = waypoint_to_dict(wp2_raw)
 
-
       config_data = {
-          "test_id": idx,
+          "test_id": int(idx),
           "test_name": test_name,
-          "wp_list":" %s" % str(list(wp_list)),
-          "test_length": TEST_LEN,
-          "waypoint_loop": WAYPOINT_LOOP,
-          "testrun_loop": TESTRUN_LOOP,
-          "tcp_speed": TCP_SPEED,
-          "tcp_accel": TCP_ACCEL,# "init_pose": wp_init_dict,
+          "wp_list": list(wp_list),
+          "test_length": int(TEST_LEN),
+          "waypoint_loop": int(WAYPOINT_LOOP),
+          "testrun_loop": int(TESTRUN_LOOP),
+          "tcp_speed": float(TCP_SPEED),
+          "tcp_accel": float(TCP_ACCEL),  # "init_pose": wp_init_dict,
           # "wp1": wp1_dict,
           # "wp2": wp2_dict
       }

@@ -880,6 +880,8 @@ class Test_Config:
       sys.stderr.write("[ln:0080]>Test directory not found: %s\n" % self.test_dir)
       sys.exit(1)
     print("[ln:0083]>%sLoaded test: %s%s%s" % (GREEN, CYAN, self.test_name, RESET))
+    self.wps_csv_path = os.path.join(self.session_dir, "config", "waypoints_table.csv")
+    self.wps_dict = self.load_wps_dict(self.wps_csv_path)
     self.test_cfg_yaml_path = os.path.join(self.test_dir, self.test_name + "_config.yaml")
     self.test_cfg = self.load_yaml_obj(self.test_cfg_yaml_path)
 
@@ -891,16 +893,104 @@ class Test_Config:
     # pdb.set_trace()
 
   def load_yaml_obj(self, yaml_path):
-    with open(yaml_path, 'r') as yaml_file:
-      test_obj = yaml.safe_load(yaml_file)
-    self.init_pose = test_obj['init_pose']
-    self.testrun_loop = test_obj['testrun_loop']
-    self.test_name = test_obj['test_name']
-    self.wp_pair = test_obj['wp_pair']
-    self.wp1 = test_obj['wp1']
-    self.wp2 = test_obj['wp2']
-    self.waypoint_loop = test_obj['waypoint_loop']
+    if not os.path.isfile(yaml_path):
+      sys.stderr.write("Test config YAML not found: %s\n" % yaml_path)
+      sys.exit(1)
+
+    try:
+      with open(yaml_path, 'r') as yaml_file:
+        test_obj = yaml.safe_load(yaml_file) or {}
+    except Exception as exc:
+      sys.stderr.write("Failed to read test config %s: %s\n" % (yaml_path, exc))
+      sys.exit(1)
+
+    if not isinstance(test_obj, dict):
+      sys.stderr.write("Test config %s must be a mapping of keys to values\n" % yaml_path)
+      sys.exit(1)
+
+    wp_names = test_obj.get('wp_list') or []
+
+    if not isinstance(wp_names, (list, tuple)):
+      wp_names = [wp_names]
+    if len(wp_names) < 2:
+      sys.stderr.write("Config %s must include at least two waypoints in wp_list\n" % yaml_path)
+      sys.exit(1)
+
+    wp_entries = []
+    for name in wp_names:
+      if name not in self.wps_dict:
+        sys.stderr.write("Waypoint '%s' not found in table %s\n" % (name, self.wps_csv_path))
+        sys.exit(1)
+      wp_entries.append(self.wps_dict[name])
+
+    self.init_pose = self.wps_dict.get('init') or self.wps_dict.get('init_pose')
+    if self.init_pose is None:
+      sys.stderr.write("Init waypoint 'init' not found in %s\n" % self.wps_csv_path)
+      sys.exit(1)
+
+    self.wp_list = wp_entries
+
+    pdb.set_trace()
+
+    # self.wp1, self.wp2 = wp_entries[0], wp_entries[1]
+    # self.wp_pair = "(%s, %s)" % (self.wp1.get("wp_name"), self.wp2.get("wp_name"))
+
+    self.testrun_loop = int(test_obj.get('testrun_loop', 1))
+    self.test_name = test_obj.get('test_name', self.test_name)
+    self.waypoint_loop = int(test_obj.get('waypoint_loop', 1))
+    self.tcp_accel = test_obj.get('tcp_accel')
+    self.tcp_speed = test_obj.get('tcp_speed')
+    self.test_id = test_obj.get('test_id')
+    self.test_length = int(test_obj.get('test_length', len(wp_names)))
+
     return test_obj
+
+
+  def load_wps_dict(self, csv_path):
+    if not os.path.isfile(csv_path):
+      sys.stderr.write("Waypoints CSV not found: %s\n" % csv_path)
+      sys.exit(1)
+
+    try:
+      df = pd.read_csv(csv_path)
+    except Exception as exc:
+      sys.stderr.write("Failed to read waypoints CSV %s: %s\n" % (csv_path, exc))
+      sys.exit(1)
+
+    wps = {}
+    for _, row in df.iterrows():
+      name = row.get("wp_name")
+      if not name:
+        continue
+      try:
+        wps[name] = {
+            "wp_number": int(row["wp_number"]),
+            "wp_name": name,
+            "tcp_xyz": [
+                float(row["tcp_pose_x"]),
+                float(row["tcp_pose_y"]),
+                float(row["tcp_pose_z"]),
+            ],
+            "tcp_xyzw": [
+                float(row["tcp_ort_x"]),
+                float(row["tcp_ort_y"]),
+                float(row["tcp_ort_z"]),
+                float(row["tcp_ort_w"]),
+            ],
+            "joint_angles": [
+                float(row["left_e0"]),
+                float(row["left_e1"]),
+                float(row["left_s0"]),
+                float(row["left_s1"]),
+                float(row["left_w0"]),
+                float(row["left_w1"]),
+                float(row["left_w2"]),
+            ],
+        }
+      except Exception as exc:
+        sys.stderr.write("Invalid waypoint entry for %s: %s\n" % (name, exc))
+        sys.exit(1)
+    return wps
 
 
   def _extract_xyz(self, wp_entry):
