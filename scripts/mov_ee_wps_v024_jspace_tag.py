@@ -152,31 +152,31 @@ DBGR_PUBLISH_RATE_HZ = 50  # Hz
 
 # TESTSET_DIR = None
 # TEST_NAME = None
-
+  # ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']]
 # ---------------------------------------------------------------------------
 # HELPERS
 # ---------------------------------------------------------------------------
 
 # Stored waypoint order (matches the YAML files).
 jointangle_labels = [
-    'left_e0',
-    'left_e1',
-    'left_s0',
-    'left_s1',
-    'left_w0',
-    'left_w1',
-    'left_w2'
+    'e0',
+    'e1',
+    's0',
+    's1',
+    'w0',
+    'w1',
+    'w2'
 ]
 
 # Robot order (what the Baxter interfaces expect).
 # jointangle_labels = [
-#     'left_s0',
-#     'left_s1',
-#     'left_e0',
-#     'left_e1',
-#     'left_w0',
-#     'left_w1',
-#     'left_w2'
+#     's0',
+#     's1',
+#     'e0',
+#     'e1',
+#     'w0',
+#     'w1',
+#     'w2'
 # ]
 
 BLACK   = "\033[30m"
