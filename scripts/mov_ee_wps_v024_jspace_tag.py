@@ -66,6 +66,7 @@ from baxter_core_msgs.srv import (
     SolvePositionIK,
     SolvePositionIKRequest,
 )
+from baxter_core_msgs.msg import SEAJointState
 from moveit_msgs.srv import GetPositionIK, GetPositionIKRequest
 from moveit_msgs.msg import MoveItErrorCodes, RobotState
 
@@ -118,13 +119,17 @@ CONTROL_FREQ_HZ = 100 # Hz
 FULL_JSPACE_ENABLE = True
 TCP_ROT_TOL = 0.50 # ~30 degrees
 TCP_DIST_TOL = .05 # 5 cm
-TCP_DIST_STEP = 0.01 # 1 cm
+TCP_DIST_STEP = 0.001 # 1 cm
+TCP_QUAT_STEP = 0
 
-TCP_KP = 0.3   # position gain
-TCP_KO = 0.1   # orientation gain
+TCP_KP = 30.   # position gain
+TCP_KO = 30.1   # orientation gain
 TCP_SEG_LEN_ENABLE = True
 TCP_SEG_LEN = 0.03 # 3 cm
 
+# Gravity compensation monitor
+GRAV_COMP_TIMEOUT_S = 10.0
+GRAV_COMP_REQUIRED = True
 
 
 BAXTER_IK_SERVICE_ENABLED = False
@@ -152,32 +157,32 @@ DBGR_PUBLISH_RATE_HZ = 50  # Hz
 
 # TESTSET_DIR = None
 # TEST_NAME = None
-  # ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']]
 # ---------------------------------------------------------------------------
 # HELPERS
 # ---------------------------------------------------------------------------
 
+  # ['s0', 's1', 'e0', 'e1', 'w0', 'w1', 'w2']
 # Stored waypoint order (matches the YAML files).
-jointangle_labels = [
-    'e0',
-    'e1',
-    's0',
-    's1',
-    'w0',
-    'w1',
-    'w2'
-]
+# jointangle_labels = [
+#     'left_e0',
+#     'left_e1',
+#     'left_s0',
+#     'left_s1',
+#     'left_w0',
+#     'left_w1',
+#     'left_w2'
+# ]
 
 # Robot order (what the Baxter interfaces expect).
-# jointangle_labels = [
-#     's0',
-#     's1',
-#     'e0',
-#     'e1',
-#     'w0',
-#     'w1',
-#     'w2'
-# ]
+jointangle_labels = [
+    'left_s0',
+    'left_s1',
+    'left_e0',
+    'left_e1',
+    'left_w0',
+    'left_w1',
+    'left_w2'
+]
 
 BLACK   = "\033[30m"
 RED     = "\033[31m"
@@ -229,7 +234,8 @@ class debug_publisher(object):
     # Array topic: pose = [x, y, z]
     # self.pub_cur_pos_xyz  = rospy.Publisher('/debug/cur_pos_xyz', Float64MultiArray, queue_size=10)
     # self.pub_tar_pos_xyz  = rospy.Publisher('/debug/tar_pos_xyz', Float64MultiArray, queue_size=10)
-    # self.pub_xyz_err      = rospy.Publisher('/debug/xyz_err', Float64MultiArray, queue_size=10)
+    self.pub_xyz_err      = rospy.Publisher('/debug/xyz_err', Float64MultiArray, queue_size=10)
+    self.pub_q_dot        = rospy.Publisher('/debug/q_dot', Float64MultiArray, queue_size=10)
     # if USE_RPY:
       # rqt_plot  /debug/cur_ori_rpy/data[0]/ /debug/cur_ori_rpy/data[1] /debug/cur_ori_rpy/data[2]
       #           /debug/tar_ori_rpy/data[0] /debug/tar_ori_rpy/data[1] /debug/tar_ori_rpy/data[2]
@@ -263,7 +269,8 @@ class debug_publisher(object):
 
     # self.layout_cur_tcp_xyz  = self.make_layout("xyz", 3)
     # self.layout_tar_tcp_xyz  = self.make_layout("xyz", 3)
-    # self.layout_err_tcp_xyz      = self.make_layout("xyz", 3)
+    self.layout_err_tcp_xyz      = self.make_layout("xyz", 3)
+    self.layout_q_dot      = self.make_layout("xyz", 7)
 
     # if USE_RPY:
     # self.layout_cur_tcp_rpy  = self.make_layout("rpy", 3)
@@ -297,9 +304,14 @@ class debug_publisher(object):
   def publish_nbg(self, err_mag,
                         tar_xyzxyzw,
                         cur_xyzxyzw,
-                        jpsj_mat):
+                        jpsj_mat,
+                        xyz_err,
+                        q_dot):
     # publish floats
     self.pub_x_err.publish(Float64(err_mag))
+    self.pub_array(self.pub_xyz_err, self.layout_err_tcp_xyz, xyz_err)
+    self.pub_array(self.pub_q_dot, self.layout_q_dot, q_dot)
+
     self.pub_array(self.pub_tar_xyzxyzw, self.layout_tar_tcp_xyzxyzw, tar_xyzxyzw)
     self.pub_array(self.pub_cur_xyzxyzw, self.layout_cur_tcp_xyzxyzw, cur_xyzxyzw)
     self.pub_array(self.pub_arm_jpsj_mat, self.layout_arm_jpsj_mat, jpsj_mat)
@@ -357,10 +369,21 @@ class manipulation_manager(object): # manipulation manager
     print("Enabling robot... ")
     self._rs.enable()
 
+    # Gravity compensation should be active once the robot is enabled.
+    # Subscribe to the torque stream and wait for a recent message so we
+    # don't start moving with gravity compensation suppressed.
+    self._grav_comp_active = False
+    self._last_grav_comp_msg_time = None
+    self._grav_topic = "/robot/limb/{}/gravity_compensation_torques".format(self._arm)
+    self._grav_comp_sub = rospy.Subscriber(
+        self._grav_topic, SEAJointState, self._grav_comp_cb, queue_size=1)
+    self._wait_for_gravity_compensation(timeout=GRAV_COMP_TIMEOUT_S)
+
     # Jacobian helper for velocity control.
     self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
     # Cache joint order Baxter expects (s0, s1, e0, e1, w0, w1, w2).
     self._joint_names = list(getattr(self.bax_kdl, "_joint_names", self._left_arm.joint_names()))
+    print("self._joint_names: %s  " % str(self._joint_names))
     # Sanity check: KDL joint order must match Limb joint order.
     limb_order = list(self._left_arm.joint_names())
     if self._joint_names != limb_order:
@@ -399,10 +422,10 @@ class manipulation_manager(object): # manipulation manager
     self.dist_tol = TCP_DIST_TOL # 5 cm
     self.rot_tol = TCP_ROT_TOL # ~30 degrees
     self.dist_step = TCP_DIST_STEP # 1 cm
-    self.quat_step = TCP_DIST_STEP * 0 #5
+    self.quat_step = TCP_QUAT_STEP #5
     self._pub_rate.publish(self.control_rate)
 
-  def mov_wp_jacobian(self, wp): #, dbgr):
+  def mov_wp_jacobian(self, wp, dbgr):
 
     tar_xyzxyzw = np.hstack((np.array(wp.get("tcp_xyz")), np.array(wp.get("tcp_xyzw"))))
     # x_err_tol = 0.01
@@ -431,13 +454,20 @@ class manipulation_manager(object): # manipulation manager
       cur_xyzxyzw = np.hstack((np.array(cur_pose["position"]), np.array(cur_pose["orientation"])))
 
       # x_dot = ((tar_xyzxyzw - cur_xyzxyzw)/np.linalg.norm(tar_xyzxyzw - cur_xyzxyzw)) * self.dist_step
+
+      xyz_err = tar_u_xyzxyzw[:3] - cur_xyzxyzw[:3]
       x_dot_xyz = ((tar_u_xyzxyzw[:3] - cur_xyzxyzw[:3])/np.linalg.norm(tar_u_xyzxyzw[:3] - cur_xyzxyzw[:3])) * self.dist_step
+      # x_dot_xyz = np.array([0, 0, 0]) * self.dist_step # nbug
+      # x_dot_xyz = np.array([0, 0, 1]) * self.dist_step # nbug
+
       x_dot_xyzw = ((tar_u_xyzxyzw[3:] - cur_xyzxyzw[3:])/np.linalg.norm(tar_u_xyzxyzw[3:] - cur_xyzxyzw[3:])) * self.quat_step
       x_dot = np.hstack((x_dot_xyz, x_dot_xyzw))
 
       x_dot = x_dot.reshape((-1,1))
       x_dot = x_dot[:-1,:] # remove w
       j_angles = self._left_arm.joint_angles()
+      print("j_angles: ", j_angles)
+      print("j_angle_labels", self._left_arm.joint_names())
       # q = np.array(j_angles.values())# j_mppinv = self.get_jacobian_mppinv(q)
       j_pinv = self.bax_kdl.jacobian_pseudo_inverse(j_angles)
       jpsj_mat = np.dot(self.bax_kdl.jacobian(), self.bax_kdl.jacobian_pseudo_inverse())
@@ -458,12 +488,14 @@ class manipulation_manager(object): # manipulation manager
       # print("x_des: ", tar_xyzxyzw)
       # print("x: ", cur_xyzxyzw)
       # pdb.set_trace()
-      # dbgr.publish_nbg(
-      #                   err_mag,
-      #                   tar_u_xyzxyzw,
-      #                   cur_xyzxyzw,
-      #                   jpsj_mat
-      # )
+      dbgr.publish_nbg(
+                        err_mag,
+                        tar_u_xyzxyzw,
+                        cur_xyzxyzw,
+                        jpsj_mat,
+                        xyz_err,
+                        q_dot.ravel().tolist()
+      )
 
     return
 
@@ -502,8 +534,13 @@ class manipulation_manager(object): # manipulation manager
 
   def make_jvel_cmd(self, q_dot):
     joint_names = self._left_arm.joint_names()
+
+
     joint_names = jointangle_labels # nbug
-    cmd = dict([(joint, q_dot[i]) for i, joint in enumerate(joint_names)])
+    # print()
+    q_dot2 = np.array([q_dot[2], q_dot[3], q_dot[0], q_dot[1], q_dot[4], q_dot[5], q_dot[6]])
+    # pdb.set_trace()
+    cmd = dict([(joint, q_dot2[i]) for i, joint in enumerate(joint_names)])
 
     print("jvel cmd: ", cmd)
     return cmd
@@ -518,6 +555,67 @@ class manipulation_manager(object): # manipulation manager
       self._pub_rate.publish(100)  # 100Hz default joint state rate
       rate.sleep()
     return True
+
+  def _grav_comp_cb(self, msg):
+    """Callback for gravity compensation torques stream."""
+    # Consider a message valid only if torque fields are populated for all joints.
+    expected_len = len(getattr(self, "_joint_names", []))
+    has_torques = False
+    if expected_len == 0:
+      has_torques = True  # fallback: any message counts if we don't know joint count yet
+    else:
+      # Accept either gravity_only or gravity_model_effort since some drivers fill only one.
+      if msg.gravity_only and len(msg.gravity_only) == expected_len:
+        has_torques = True
+      elif msg.gravity_model_effort and len(msg.gravity_model_effort) == expected_len:
+        has_torques = True
+      elif msg.commanded_effort and len(msg.commanded_effort) == expected_len:
+        has_torques = True
+    if has_torques:
+      self._last_grav_comp_msg_time = rospy.Time.now()
+      self._grav_comp_active = True
+
+  def _wait_for_gravity_compensation(self, timeout=GRAV_COMP_TIMEOUT_S):
+    """
+    Ensure gravity compensation torques are streaming before motion.
+    If nothing arrives, continue but warn so operators know why motion may feel heavy.
+    """
+    # First try a direct blocking wait for a message on the gravity topic.
+    try:
+      msg = rospy.wait_for_message(self._grav_topic, SEAJointState, timeout=timeout)
+      expected_len = len(getattr(self, "_joint_names", []))
+      valid_len = expected_len if expected_len else len(msg.name or [])
+      torques_len = len(msg.gravity_only or msg.gravity_model_effort or msg.commanded_effort or [])
+      if torques_len == valid_len and torques_len > 0:
+        self._last_grav_comp_msg_time = rospy.Time.now()
+        self._grav_comp_active = True
+        rospy.loginfo("Gravity compensation torques streaming on limb '%s'.", self._arm)
+        return
+      else:
+        rospy.logwarn("Received gravity compensation message but torque vector size mismatch (%d vs expected %d).",
+                      torques_len, valid_len)
+    except rospy.ROSException:
+      # Fall through to time-based retry logic
+      pass
+
+    # Fallback: allow some extra time for the subscriber callback to fire.
+    start = rospy.Time.now()
+    rate = rospy.Rate(50)
+    while not rospy.is_shutdown():
+      if (self._last_grav_comp_msg_time is not None and
+          (rospy.Time.now() - self._last_grav_comp_msg_time).to_sec() < 1.0):
+        rospy.loginfo("Gravity compensation torques streaming on limb '%s'.", self._arm)
+        return
+      if (rospy.Time.now() - start).to_sec() > timeout:
+        msg = ("No gravity compensation torques received on /robot/limb/%s/gravity_compensation_torques "
+               "within %.1f s." % (self._arm, timeout))
+        if GRAV_COMP_REQUIRED:
+          rospy.logerr(msg + " Aborting motion because GRAV_COMP_REQUIRED=True.")
+          raise RuntimeError(msg)
+        else:
+          rospy.logwarn(msg + " Continuing without confirmation (GRAV_COMP_REQUIRED=False).")
+          return
+      rate.sleep()
 
   def set_neutral(self):
 
@@ -1057,7 +1155,7 @@ class Test_Config:
     rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
     return
 
-  def movee_stack_mspace(self, manipulator, stk_wps): #, dbgr):
+  def movee_stack_mspace(self, manipulator, stk_wps, dbgr):
     rospy.loginfo("[0262]: Moving through waypoint stack via mixed-space arm movement.")
     # move end effector through stacked waypoints
     print("\n\n")
@@ -1078,7 +1176,10 @@ class Test_Config:
         ja_robot = reorder_joint_angles(wp_ja,
                                         wp.get("jointangle_labels", jointangle_labels),
                                         manipulator._joint_names)
-        manipulator._left_arm.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+        # manipulator._left_arm.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+        #                                     timeout=20.0,
+        #                                     threshold=accuracy)
+        manipulator._left_arm.move_to_joint_positions(dict(zip(manipulator._joint_names, wp_ja)),
                                             timeout=20.0,
                                             threshold=accuracy)
       else:
@@ -1087,7 +1188,7 @@ class Test_Config:
         # manipulator.mov_wp_jacobian(wp, dbgr) # deprecated: not working well
         # manipulator.mov_wp_ikservice(wp, dbgr)
         # manipulator.mov_wp_iks_segment(wp, dbgr)
-        manipulator.mov_wp_jacobian(wp)#, dbgr)
+        manipulator.mov_wp_jacobian(wp, dbgr)
 
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
     return
@@ -1103,7 +1204,7 @@ class Test_Config:
 
     # move to init pose via joint angles
     manipulator = manipulation_manager()
-    # dbgr = debug_publisher()
+    dbgr = debug_publisher()
 
     # print test info
     # rospy.loginfo("\n%stest info:%s" % (BLUE, RESET))
@@ -1234,7 +1335,7 @@ class Test_Config:
         rospy.signal_shutdown("Ctrl+C pressed by user")
         sys.exit(0)
 
-      self.movee_stack_mspace(manipulator, stk_wps)#, dbgr)
+      self.movee_stack_mspace(manipulator, stk_wps, dbgr)
 
       print("%s=== Completed test run loop #%d/%d ===\n%s" % (
         GREEN, i + 1, self.testrun_loop, RESET))
