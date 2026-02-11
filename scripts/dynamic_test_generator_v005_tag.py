@@ -256,7 +256,7 @@ def _normalize_waypoint_entry(entry):
   }
 
 # Normalized waypoint lookups
-WAYPOINTS_BY_NAME = dict((name, _normalize_waypoint_entry(wp)) for name, wp in zip(wp_names, wpoints))
+WAYPOINTS_BY_NAME = dict((name, _normalize_waypoint_entry(wp)) for name, wp in zip(wp_names, wpoints)) #todo sort by wp_number instead of name?
 INIT_WAYPOINT = _normalize_waypoint_entry(wp_init)
 JOINTANGLES_BY_NAME = dict((name, data["joint_angles"]) for name, data in WAYPOINTS_BY_NAME.items())
 JOINTANGLES_INIT = INIT_WAYPOINT["joint_angles"]
@@ -352,47 +352,47 @@ def write_test_summary(config_dir, sess_name, num_tests, tests):
   print("test summary yaml file written to: %s", summary_path)
   return
 
-def write_test_cfg(config_dir, test_list):
-  # summary_path = os.path.join(config_dir, "test_summary.yaml")
-  for i in range(len(test_list)):
-    ensure_dir(os.path.join(config_dir,test_list[i].test_name))
-    test_cfg_path = os.path.join(config_dir, test_list[i].test_name, "%s_config.yaml" % test_list[i].test_name)
-    # write test config yaml file with sub-class objects
-    with open(test_cfg_path, "w") as f:
-      yaml.dump({
-          "test_name": test_list[i].test_name,
-          "wp_init": waypoint_to_dict(waypoint_obj(
-            wp_number=test_list[i].wp_init[0],
-            wp_name=test_list[i].wp_init[1],
-            startend="init",
-            tcp_xyz=test_list[i].wp_init[2:5],
-            tcp_xyzw=test_list[i].wp_init[5:9],
-            joint_angles=test_list[i].wp_init[9:],
-            # wp_xyzxyzwja6d=test_list[i].wp_init[2:5] + test_list[i].wp_init[5:9] + test_list[i].wp_init[9:],
-          )),
-          "wp_1": waypoint_to_dict(waypoint_obj(
-              wp_number=test_list[i].wp_start[0],
-              wp_name=test_list[i].wp_start[1],
-              startend="start",
-              tcp_xyz=test_list[i].wp_start[2:5],
-              tcp_xyzw=test_list[i].wp_start[5:9],
-              joint_angles=test_list[i].wp_start[9:],
-              # wp_xyzxyzwja6d=test_list[i].wp_start[2:5] + test_list[i].wp_start[5:9] + test_list[i].wp_start[9:],
-          )),
-          "wp_2": waypoint_to_dict(waypoint_obj(
-              wp_number=test_list[i].wp_end[0],
-              wp_name=test_list[i].wp_end[1],
-              startend="end",
-              tcp_xyz=test_list[i].wp_end[2:5],
-              tcp_xyzw=test_list[i].wp_end[5:9],
-              joint_angles=test_list[i].wp_end[9:],
-              # wp_xyzxyzwja6d=test_list[i].wp_end[2:5] + test_list[i].wp_end[5:9] + test_list[i].wp_end[9:],
-          )),
-          "tcp_speed": test_list[i].tcp_speed,
-          "tcp_accel": test_list[i].tcp_accel,
-          "testrun_loop": test_list[i].testrun_loop,
-          "waypoint_loop": test_list[i].waypoint_loop,
-      }, f, default_flow_style=False)
+# def write_test_cfg(config_dir, test_list):
+#   # summary_path = os.path.join(config_dir, "test_summary.yaml")
+#   for i in range(len(test_list)):
+#     ensure_dir(os.path.join(config_dir,test_list[i].test_name))
+#     test_cfg_path = os.path.join(config_dir, test_list[i].test_name, "%s_config.yaml" % test_list[i].test_name)
+#     # write test config yaml file with sub-class objects
+#     with open(test_cfg_path, "w") as f:
+#       yaml.dump({
+#           "test_name": test_list[i].test_name,
+#           "wp_init": waypoint_to_dict(waypoint_obj(
+#             wp_number=test_list[i].wp_init[0],
+#             wp_name=test_list[i].wp_init[1],
+#             startend="init",
+#             tcp_xyz=test_list[i].wp_init[2:5],
+#             tcp_xyzw=test_list[i].wp_init[5:9],
+#             joint_angles=test_list[i].wp_init[9:],
+#             # wp_xyzxyzwja6d=test_list[i].wp_init[2:5] + test_list[i].wp_init[5:9] + test_list[i].wp_init[9:],
+#           )),
+#           "wp_1": waypoint_to_dict(waypoint_obj(
+#               wp_number=test_list[i].wp_start[0],
+#               wp_name=test_list[i].wp_start[1],
+#               startend="start",
+#               tcp_xyz=test_list[i].wp_start[2:5],
+#               tcp_xyzw=test_list[i].wp_start[5:9],
+#               joint_angles=test_list[i].wp_start[9:],
+#               # wp_xyzxyzwja6d=test_list[i].wp_start[2:5] + test_list[i].wp_start[5:9] + test_list[i].wp_start[9:],
+#           )),
+#           "wp_2": waypoint_to_dict(waypoint_obj(
+#               wp_number=test_list[i].wp_end[0],
+#               wp_name=test_list[i].wp_end[1],
+#               startend="end",
+#               tcp_xyz=test_list[i].wp_end[2:5],
+#               tcp_xyzw=test_list[i].wp_end[5:9],
+#               joint_angles=test_list[i].wp_end[9:],
+#               # wp_xyzxyzwja6d=test_list[i].wp_end[2:5] + test_list[i].wp_end[5:9] + test_list[i].wp_end[9:],
+#           )),
+#           "tcp_speed": test_list[i].tcp_speed,
+#           "tcp_accel": test_list[i].tcp_accel,
+#           "testrun_loop": test_list[i].testrun_loop,
+#           "waypoint_loop": test_list[i].waypoint_loop,
+#       }, f, default_flow_style=False)
 
 
 
