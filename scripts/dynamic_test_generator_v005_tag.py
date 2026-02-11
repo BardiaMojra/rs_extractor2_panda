@@ -47,13 +47,19 @@ except ImportError:
 
 NUM_TESTS = 5 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
-SESSION_NAME = "dataset_session_004_newformat" #_dev_" # + datetime.datetime.now().strftime("%Y-%m-%d_%H-%M") # Session name and base directory (under user home)
+# SESSION_NAME = "dataset_session_004_newformat"
+SESSION_NAME = "dataset_session_000_qual"
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions #
 TEST_LEN = 3
+QUAL_TEST_EN = True
+# QUAL_TEST_EN = False
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
 TCP_SPEED = 0.1 # m/s
 TCP_ACCEL = 0.1 # m/s^2
+
+
+
 # Default orientation (same for all waypoints)
 # rot_x, rot_y, rot_z, rot_w = -0.58, 0.41, 0.27, 0.65
 
@@ -171,6 +177,12 @@ wp_names = [
     'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9',
     'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'
 ]
+
+if QUAL_TEST_EN:
+  TEST_LEN = len(wpoints)  # number of waypoints to test in a single run (set to all for full test)
+  NUM_TESTS = 1
+  WAYPOINT_LOOP = 1
+  TESTRUN_LOOP = 1
 
 
 # ---------------------------------------------------------------------------
@@ -1006,108 +1018,101 @@ def crop_xyzrgb(combined, CROP_X_MIN, CROP_X_MAX, CROP_Y_MIN, CROP_Y_MAX, CROP_Z
 
 
 def main():
-    # Set random seed if configured
-    if RANDOM_SEED is not None:
-        random.seed(RANDOM_SEED)
+  # Set random seed if configured
+  if RANDOM_SEED is not None:
+      random.seed(RANDOM_SEED)
 
 
-    # 1. gen all pairs
-    all_pairs = list(itertools.combinations(wp_names, TEST_LEN))
-    num_pairs = len(all_pairs)
+  # 1. gen all pairs
+  # if QUAL_TEST_EN:
+  #   test_list = list(wp_names)
+  # else:
+  all_testsets = list(itertools.combinations(wp_names, TEST_LEN))
 
-    print("Total unordered waypoint pairs available: %d" % num_pairs)
 
-    if NUM_TESTS > num_pairs:
-      raise ValueError("NUM_TESTS (%d) cannot exceed total pairs (%d)"
-                         % (NUM_TESTS, num_pairs))
+  # pdb.set_trace()
+  num_pairs = len(all_testsets)
 
-    # 2. sampled pairs - uniform
-    tests = random.sample(all_pairs, NUM_TESTS)
-    print("Sampled %d pairs." % NUM_TESTS)
+  print("Total unordered waypoint pairs available: %d" % num_pairs)
 
-    # 3. Base session directory (e.g., ~/home/dynamic_tests/session_001)
-    session_dir = os.path.join(BASE_ROOT, SESSION_NAME)
-    ensure_dir(session_dir)
-    config_dir = os.path.join(session_dir, "config")
-    ensure_dir(config_dir)
-    print("Session directory: %s" % session_dir)
+  if NUM_TESTS > num_pairs:
+    raise ValueError("NUM_TESTS (%d) cannot exceed total pairs (%d)"
+                        % (NUM_TESTS, num_pairs))
 
-    # Normalize and clamp all waypoints once for plotting/PCD output
-    all_waypoints = [WAYPOINTS_BY_NAME[name] for name in wp_names]
+  # 2. sampled pairs - uniform
+  tests = random.sample(all_testsets, NUM_TESTS)
+  print("Sampled %d pairs." % NUM_TESTS)
 
-    # plot clamped waypoints, waypoint bound box, reference pcd, and arm reach bound sphere
-    # print("all_waypoints shape:", np.array(all_waypoints).shape)
+  # 3. Base session directory (e.g., ~/home/dynamic_tests/session_001)
+  session_dir = os.path.join(BASE_ROOT, SESSION_NAME)
+  ensure_dir(session_dir)
+  config_dir = os.path.join(session_dir, "config")
+  ensure_dir(config_dir)
+  print("Session directory: %s" % session_dir)
 
-    # Shape (N, 3) so downstream scatter/PCD keep correct xyz and default colors
-    all_waypoints = np.array([wp["tcp_xyz"] for wp in all_waypoints])
-    # pdb.set_trace()
-    all_waypoints_xyzrgb = np.hstack((all_waypoints, np.tile(np.array([[1.0, 0.0, 0.0]]), (all_waypoints.shape[0], 1))))
+  # Normalize and clamp all waypoints once for plotting/PCD output
+  all_waypoints = [WAYPOINTS_BY_NAME[name] for name in wp_names]
 
-    test_scene_pcd_dir = os.path.join(config_dir, "test_scene_reference.pcd")
-    tcp_xmin, tcp_xmax = all_waypoints[:,0].min(), all_waypoints[:,0].max()
-    tcp_ymin, tcp_ymax = all_waypoints[:,1].min(), all_waypoints[:,1].max()
-    tcp_zmin, tcp_zmax = all_waypoints[:,2].min(), all_waypoints[:,2].max()
-    wps_boundbox_np = create_bound_box_np(BOUNDBOX_NPOINTS, tcp_xmin, tcp_xmax, tcp_ymin, tcp_ymax, tcp_zmin, tcp_zmax)
+  # plot clamped waypoints, waypoint bound box, reference pcd, and arm reach bound sphere
+  # print("all_waypoints shape:", np.array(all_waypoints).shape)
 
-    ref_pcd = load_pcd(REFERENCE_PCD_PATH)
-    test_scene_pcd = join_np_to_pcd(ref_pcd, wps_boundbox_np)
-    test_scene_pcd = join_np_to_pcd(test_scene_pcd, all_waypoints_xyzrgb)
+  # Shape (N, 3) so downstream scatter/PCD keep correct xyz and default colors
+  all_waypoints = np.array([wp["tcp_xyz"] for wp in all_waypoints])
+  # pdb.set_trace()
+  all_waypoints_xyzrgb = np.hstack((all_waypoints, np.tile(np.array([[1.0, 0.0, 0.0]]), (all_waypoints.shape[0], 1))))
 
-    arm_reach_bound_sphere_np = create_sphere_mesh(radius=ARM_REACH_RADIUS, center=ARM_BASE_XYZ)
+  test_scene_pcd_dir = os.path.join(config_dir, "test_scene_reference.pcd")
+  tcp_xmin, tcp_xmax = all_waypoints[:,0].min(), all_waypoints[:,0].max()
+  tcp_ymin, tcp_ymax = all_waypoints[:,1].min(), all_waypoints[:,1].max()
+  tcp_zmin, tcp_zmax = all_waypoints[:,2].min(), all_waypoints[:,2].max()
+  wps_boundbox_np = create_bound_box_np(BOUNDBOX_NPOINTS, tcp_xmin, tcp_xmax, tcp_ymin, tcp_ymax, tcp_zmin, tcp_zmax)
 
-    plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
-    plot_scene_pcd_with_mesh_sphere_crop(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds_crop.pcd")
+  ref_pcd = load_pcd(REFERENCE_PCD_PATH)
+  test_scene_pcd = join_np_to_pcd(ref_pcd, wps_boundbox_np)
+  test_scene_pcd = join_np_to_pcd(test_scene_pcd, all_waypoints_xyzrgb)
 
-    write_wps_table(config_dir, WAYPOINTS_BY_NAME, INIT_WAYPOINT)
-    write_test_summary(config_dir, SESSION_NAME, NUM_TESTS, tests)
-    print("Wrote test summary and waypoint table to file.")
+  arm_reach_bound_sphere_np = create_sphere_mesh(radius=ARM_REACH_RADIUS, center=ARM_BASE_XYZ)
 
-    # print("Entering pdb...")
-    # print("all_waypoints:" + str(all_waypoints))
-    # pdb.set_trace()
+  plot_scene_pcd_with_mesh_sphere(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds.pcd")
+  plot_scene_pcd_with_mesh_sphere_crop(test_scene_pcd, arm_reach_bound_sphere_np, test_scene_pcd_dir, "test_scene_with_bounds_crop.pcd")
 
-    save_pointcloud_pcd(config_dir, all_waypoints_xyzrgb, "waypoints_pointcloud.pcd")
-    # sav_pcd_from_xyzrgb(all_waypoints_xyzrgb, config_dir, "waypoints_pointcloud_color.pcd")
-    # save_pointcloud_pcd(config_dir, all_waypoints, "waypoints_color_pointcloud.pcd")
+  write_wps_table(config_dir, WAYPOINTS_BY_NAME, INIT_WAYPOINT)
+  write_test_summary(config_dir, SESSION_NAME, NUM_TESTS, tests)
+  print("Wrote test summary and waypoint table to file.")
 
-    save_scatter_plot(config_dir, all_waypoints, wp_names)
 
-    # 4. For each sampled pair, create directory + JSON/YAML config
-    for idx, wp_list in enumerate(tests, start=1):
-      test_name = "test_%03d" % idx
-      test_dir = os.path.join(session_dir, test_name)
-      ensure_dir(test_dir)
 
-      # config_path = os.path.join(test_dir, "%s_config.json" % test_name)
-      config_yaml_path = os.path.join(test_dir, "%s_config.yaml" % test_name)
+  save_pointcloud_pcd(config_dir, all_waypoints_xyzrgb, "waypoints_pointcloud.pcd")
 
-      # wp1_name, wp2_name = wp_list
-      # wp1_raw = WAYPOINTS_BY_NAME[wp1_name]
-      # wp2_raw = WAYPOINTS_BY_NAME[wp2_name]
+  save_scatter_plot(config_dir, all_waypoints, wp_names)
 
-      # wp_init_dict = waypoint_to_dict(wp_init)
-      # wp1_dict = waypoint_to_dict(wp1_raw)
-      # wp2_dict = waypoint_to_dict(wp2_raw)
+  # 4. For each sampled pair, create directory + JSON/YAML config
+  for idx, wp_list in enumerate(tests, start=1):
+    test_name = "test_%03d" % idx
+    test_dir = os.path.join(session_dir, test_name)
+    ensure_dir(test_dir)
 
-      config_data = {
-          "test_id": int(idx),
-          "test_name": test_name,
-          "wp_list": list(wp_list),
-          "test_length": int(TEST_LEN),
-          "waypoint_loop": int(WAYPOINT_LOOP),
-          "testrun_loop": int(TESTRUN_LOOP),
-          "tcp_speed": float(TCP_SPEED),
-          "tcp_accel": float(TCP_ACCEL),  # "init_pose": wp_init_dict,
-          # "wp1": wp1_dict,
-          # "wp2": wp2_dict
-      }
+    # config_path = os.path.join(test_dir, "%s_config.json" % test_name)
+    config_yaml_path = os.path.join(test_dir, "%s_config.yaml" % test_name)
 
-      with open(config_yaml_path, "w") as f:
-        yaml.safe_dump(config_data, f, default_flow_style=False)
 
-      print("Created: %s" % (config_yaml_path))
+    config_data = {
+        "test_id": int(idx),
+        "test_name": test_name,
+        "wp_list": list(wp_list),
+        "test_length": int(TEST_LEN),
+        "waypoint_loop": int(WAYPOINT_LOOP),
+        "testrun_loop": int(TESTRUN_LOOP),
+        "tcp_speed": float(TCP_SPEED),
+        "tcp_accel": float(TCP_ACCEL),
+    }
 
-    print("Done. Generated %d test configurations." % NUM_TESTS)
+    with open(config_yaml_path, "w") as f:
+      yaml.safe_dump(config_data, f, default_flow_style=False)
+
+    print("Created: %s" % (config_yaml_path))
+
+  print("Done. Generated %d test configurations." % NUM_TESTS)
 
 
 if __name__ == "__main__":

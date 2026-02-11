@@ -73,23 +73,29 @@ from std_msgs.msg import (
     UInt16,
 )
 
-
 np.set_printoptions(formatter={'float': '{:.2g}'.format})
-
-
 # ---------------------------------------------------------------------------
 # DESCRIPTION
 # ---------------------------------------------------------------------------
-DESCRIPTION = """ """
+DESCRIPTION = """
+Move the Baxter end effector through a pre-recorded waypoint script for a
+given test run. Loads the session/test config, computes IK once via MoveIt
+DLS (fallback to Baxter IK) or drives the arm with Jacobian-based velocity
+control, and can force full joint-space playback for repeatability. Stacks
+waypoints with configurable loops, records an optional rosbag, logs each run
+to the test directory, and publishes debug topics for live plotting.
+"""
 
 # ---------------------------------------------------------------------------
 # CONFIG
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
-SESSION_DIR = "/home/smerx/bags/dataset_session_004_newformat/"
+# SESSION_NAME = "dataset_session_004_newformat"
+SESSION_NAME = "dataset_session_000_qual"
 TEST_NAME = "test_001"
-script_name = os.path.basename(__file__)
 
+SESSION_DIR = "/home/smerx/bags/" + SESSION_NAME + "/"
+script_name = os.path.basename(__file__)
 limb = "left" # right or left
 MOVER_NODE_NAME = "baxter_ee_auto_mover_%s" % limb
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
@@ -97,6 +103,10 @@ ROSBAG_TOPICS = " /robot/joint_states /camera/color/camera_info /camera/depth/co
 ROSBAG_NAME = TEST_NAME + ".bag"
 ROSBAG_PATH = os.path.join(SESSION_DIR, TEST_NAME, ROSBAG_NAME)
 ROSBAG_CMD = "rosbag record " + ROSBAG_TOPICS + " -O " + ROSBAG_PATH
+
+ROS_RQT_TCP_POSE_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/position"
+ROS_RQT_TCP_ORIENTATION_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/orientation"
+ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/joint_states/position"
 
 
 mov_speed = 0.3 # 0.0 to 1.0
@@ -1049,8 +1059,9 @@ class Test_Config:
   def movee_stack_mspace(self, manipulator, stk_wps): #, dbgr):
     rospy.loginfo("[0262]: Moving through waypoint stack via mixed-space arm movement.")
     # move end effector through stacked waypoints
+    print("\n\n")
     for wp in stk_wps:
-
+      print("[1064]> %s Moving to waypoint: %s%s%s" % (GREEN, CYAN, wp.get("wp_name"), RESET))
       if wp.get("wp_name") in ("init_pose", "init"):
         wp_ja = wp.get("joint_angles")
         manipulator._left_arm.set_joint_position_speed(mov_speed)
@@ -1185,6 +1196,7 @@ class Test_Config:
       rosbag_record_cmd = "rosbag record -O %s /robot/joint_states /robot/limb/%s/joint_command" % (os.path.join(self.test_dir, "%s_%s.bag" % (self.test_name, limb)), limb)
       print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
       print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
+      # print("ROS RQT  ")
 
       try:
         cli_input = input(
