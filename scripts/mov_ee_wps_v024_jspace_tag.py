@@ -19,6 +19,7 @@ from __future__ import print_function
 
 import os
 import sys
+from pkg_resources import ensure_directory
 import test
 import yaml
 import pdb
@@ -1168,6 +1169,10 @@ class Test_Config:
     for i in range(self.testrun_loop):
       print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
         GREEN, YELLOW, i + 1, self.testrun_loop, GREEN, RESET))
+
+      self.run_dir = os.path.join(self.test_dir, "r%s" % str(i + 1).zfill(3))
+      ensure_directory(self.run_dir)
+
       try:
         cli_input = input(
           GREEN +
@@ -1198,11 +1203,14 @@ class Test_Config:
       print("ROS RQT Joint Angles CMD: \n%s\n" %  ROS_RQT_JOINTANGLES_PLOT_CMD)
 
       traj_record_cmd = "rosrun baxter_examples joint_recorder.py -f %s" \
-        % (os.path.join(self.test_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(i + 1).zfill(3))))
+        % (os.path.join(self.run_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(i + 1).zfill(3))))
       rosbag_record_cmd = "rosbag record -O %s %s" \
-        % (os.path.join(self.test_dir, "%s_r%s.bag" % (self.test_name, str(i + 1).zfill(3))), ROSBAG_TOPICS)
+        % (os.path.join(self.run_dir, "%s_r%s.bag" % (self.test_name, str(i + 1).zfill(3))), ROSBAG_TOPICS)
       print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
       print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
+      print("\n\n")
+
+
       try:
         cli_input = input(
           GREEN +
