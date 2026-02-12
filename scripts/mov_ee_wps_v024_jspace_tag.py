@@ -374,7 +374,7 @@ class manipulation_manager(object): # manipulation manager
     # don't start moving with gravity compensation suppressed.
     self._grav_comp_active = False
     self._last_grav_comp_msg_time = None
-    self._grav_topic = "/robot/limb/{}/gravity_compensation_torques".format(self._arm)
+    self._grav_topic = "/robot/limb/%s/gravity_compensation_torques" % self._arm
     self._grav_comp_sub = rospy.Subscriber(
         self._grav_topic, SEAJointState, self._grav_comp_cb, queue_size=1)
     self._wait_for_gravity_compensation(timeout=GRAV_COMP_TIMEOUT_S)
