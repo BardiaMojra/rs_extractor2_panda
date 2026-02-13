@@ -7,11 +7,12 @@ Baxter RSDK Inverse Kinematics Example
 import argparse
 import struct
 import sys
+from tkinter import W
 
 import numpy as np
 
 import rospy
-import baxter_interface
+import baxter_interface, baxter_pykdl
 import baxter_pykdl.Rotation as R
 
 import pdb
@@ -211,10 +212,9 @@ class manipulation_manager(object): # manipulation manager
 
   def move_to_init_pose(self, wp_init):
 
-    pdb.set_trace()
+    # pdb.set_trace()
 
-    print("print self._arm. joint angle labels")
-    print("[0205]> robot ja order: %s" % self._arm.joint_angles())
+    print("[0204]> self._arm.joint_names(): %s" % self._arm.joint_names())
     print("[0206]> WPLA_JA_ORDER: %s" % self._wpla_ja_order)
     pdb.set_trace()
 
@@ -230,6 +230,23 @@ class manipulation_manager(object): # manipulation manager
     init_reached, _, _, _, _ = self.check_wp_reached(wp_init)
     return init_reached
 
+
+  def compute_next_increment_wp_pose(self, err_xyz_mag, cur_xyz, wp_xyz):
+    """ compute the next xyz step towards destination """
+    t = self._ik_tcp_pos_step_size / err_xyz_mag
+    nwp_xyz = np.interp(cur_xyz, wp_xyz, t)
+    return nwp_xyz
+
+
+  def compute_next_increment_wp_quat(self, err_xyzw_mag, cur_xyz, wp_xyz):
+    """ compute the next xyz step towards destination """
+    t = self._ik_tcp_pos_step_size / err_xyz_mag
+    nwp_xyz = np.interp(cur_xyz, wp_xyz, t)
+    return nwp_xyz
+
+      nX_xyz = self.compute_next_increment_wp_pose(err_xyz)
+      nQ_xyzw = self.compute_next_increment_wp_quat(err_xyzw)
+
   def move_to_wp(self, wp):
 
 
@@ -240,12 +257,18 @@ class manipulation_manager(object): # manipulation manager
     cur_xyz = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
     cur_xyzw = np.array([cur_pose['orientation'].x, cur_pose['orientation'].y, cur_pose['orientation'].z, cur_pose['orientation'].w])
     cur_xyzw = unroll_quaternion(cur_xyzw)
+    wp_xyz = np.array(wp[WPLA_POSE_X:WPLA_POSE_Z+1])
+    wp_xyzw = np.array(wp[WPLA_QUAT_X:WPLA_QUAT_W+1])
+    wp_xyzw = unroll_quaternion(wp_xyzw)
 
+    wp_reached = False
+    while not rospy.is_shutdown() and not wp_reached:
 
-    cur_rotm = R.Quaternion(cur_pose['orientation'].x,
-                                  cur_pose['orientation'].y,
-                                    cur_pose['orientation'].z,
-                                    cur_pose['orientation'].w)
+      wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
+
+      #todo compute the next
+      nX_xyz = self.compute_next_increment_wp_pose(err_xyz_mag, cur_xyz, wp_xyz)
+      nQ_xyzw = self.compute_next_increment_wp_quat(err_q_mag, cur_xyzw, wp_xyzw)
 
 
     hdr = Header(stamp=rospy.Time.now(), frame_id='base')
@@ -284,10 +307,10 @@ class manipulation_manager(object): # manipulation manager
         # ),
     }
 
-    ikreq.pose_stamp.append(poses[limb])
+    self.ikreq.pose_stamp.append(poses[self._arm])
     try:
-        rospy.wait_for_service(ns, 5.0)
-        resp = iksvc(ikreq)
+        rospy.wait_for_service(self.ns, 5.0)
+        resp = self.iksvc(self.ikreq)
     except (rospy.ServiceException, rospy.ROSException), e:
         rospy.logerr("Service call failed: %s" % (e,))
         return 1
@@ -298,9 +321,9 @@ class manipulation_manager(object): # manipulation manager
                                resp.result_type)
     if (resp_seeds[0] != resp.RESULT_INVALID):
         seed_str = {
-                    ikreq.SEED_USER: 'User Provided Seed',
-                    ikreq.SEED_CURRENT: 'Current Joint Angles',
-                    ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
+                    self.ikreq.SEED_USER: 'User Provided Seed',
+                    self.ikreq.SEED_CURRENT: 'Current Joint Angles',
+                    self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
                    }.get(resp_seeds[0], 'None')
         print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
               (seed_str,))
