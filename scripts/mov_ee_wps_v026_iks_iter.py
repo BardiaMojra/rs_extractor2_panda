@@ -1,31 +1,5 @@
 #!/usr/bin/env python
 
-# Copyright (c) 2013-2015, Rethink Robotics
-# All rights reserved.
-#
-# Redistribution and use in source and binary forms, with or without
-# modification, are permitted provided that the following conditions are met:
-#
-# 1. Redistributions of source code must retain the above copyright notice,
-#    this list of conditions and the following disclaimer.
-# 2. Redistributions in binary form must reproduce the above copyright
-#    notice, this list of conditions and the following disclaimer in the
-#    documentation and/or other materials provided with the distribution.
-# 3. Neither the name of the Rethink Robotics nor the names of its
-#    contributors may be used to endorse or promote products derived from
-#    this software without specific prior written permission.
-#
-# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
-# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
-# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
-# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
-# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-# POSSIBILITY OF SUCH DAMAGE.
 
 """
 Baxter RSDK Inverse Kinematics Example
@@ -34,11 +8,13 @@ import argparse
 import struct
 import sys
 
+import numpy as np
+
 import rospy
 import baxter_interface
+import baxter_pykdl.Rotation as R
 
-
-
+import pdb
 
 from geometry_msgs.msg import (
     PoseStamped,
@@ -52,6 +28,7 @@ from baxter_core_msgs.srv import (
     SolvePositionIK,
     SolvePositionIKRequest,
 )
+np.set_printoptions(formatter={'float': '{:.4g}'.format})
 
 
 ## --------------------------------------- config
@@ -61,21 +38,24 @@ WP_QUAT_TOL = 0.01 # q
 PUB_RATE = 100 # hz
 TCP_POSE_SPEED = .01 # m/s
 TCP_QUAT_SPEED = .01 # q/s
-TCP_ACC = .01 # m/s^2
-# IK_STEP_SIZE = 0.001 # m
+TCP_POSE_ACC = .01 # m/s^2
+TCP_QUAT_ACC = .01 # q/s^2
 IK_TCP_POS_STEP_SIZE = TCP_POSE_SPEED / PUB_RATE # m
 IK_TCP_POS_STEP_SIZE = TCP_QUAT_SPEED / PUB_RATE # m
 JOINTANGLE_ACCURACY = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
+WPLA_JA_ORDER = [ 'left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
+# ROB_JA_ORDER = [ 'left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
+JA_SPEED = .03 # rad/s
 
 WPLA_NUM    = 0
 WPLA_NAME   = 1
 WPLA_POSE_X = 2
 WPLA_POSE_Y = 3
 WPLA_POSE_Z = 4
-WPLA_ORI_X  = 5
-WPLA_ORI_Y  = 6
-WPLA_ORI_Z  = 7
-WPLA_ORI_W  = 8
+WPLA_QUAT_X = 5
+WPLA_QUAT_Y = 6
+WPLA_QUAT_Z = 7
+WPLA_QUAT_W = 8
 WPLA_JA_0   = 9
 WPLA_JA_1   = 10
 WPLA_JA_2   = 11
@@ -116,6 +96,13 @@ wp_r9   = [ 27, "r9", 0.649395, 0.925262, 0.389231, -0.575703, 0.454212, 0.26017
 test_wps = [wp_init, wp_l1, wp_l2, wp_l3, wp_l4, wp_init]
 
 
+def get_quat_w(err_xyz):
+  x = err_xyz[0]
+  y = err_xyz[1]
+  z = err_xyz[2]
+  w = np.sqrt(1 - x**2 - y**2 - z**2)
+  return np.array([x, y, z, w])
+
 def unroll_quaternion(cur_xyzw):
   if cur_xyzw[3] < 0:
     return -cur_xyzw
@@ -127,12 +114,20 @@ class manipulation_manager(object): # manipulation manager
   def __init__(self):
     # ----------------------------------- load config
     self._arm = LIMB
-    self._wp_reach_tol = WP_POS_TOL
+    self._wp_pose_tol = WP_POSE_TOL
+    self._wp_quat_tol = WP_QUAT_TOL
     self._pub_rate = PUB_RATE
-    self._tcp_speed = TCP_POSE_SPEED
-    self._tcp_acc = TCP_ACC
-    self._ik_step_size = IK_TCP_POS_STEP_SIZE
-    self._accuracy = JOINTANGLE_ACCURACY
+    self._tcp_pose_speed = TCP_POSE_SPEED
+    self._tcp_quat_speed = TCP_QUAT_SPEED
+    self._tcp_pose_acc = TCP_POSE_ACC
+    self._tcp_quat_acc = TCP_POSE_ACC
+    self._ik_tcp_pos_step_size = IK_TCP_POS_STEP_SIZE
+    self._ik_tcp_quat_step_size = IK_TCP_POS_STEP_SIZE
+    self._jointangle_tolerance = JOINTANGLE_ACCURACY
+    self._wpla_ja_order = WPLA_JA_ORDER
+    self._ja_speed = JA_SPEED
+
+
 
     # ------------- Create baxter_interface limb instance
     self._left_arm = baxter_interface.limb.Limb(self._arm)
@@ -152,43 +147,105 @@ class manipulation_manager(object): # manipulation manager
     self.ikreq = SolvePositionIKRequest()
 
 
-def ik_test(limb):
+  def get_quat_err(self, des_xyzw, curr_xyzw):
+    des_xyzw = unroll_quaternion(des_xyzw)
+    curr_xyzw = unroll_quaternion(curr_xyzw)
 
-  # init
-  # manipulator = manipulator_manager(limb)
+    des_q = R.Quaternion(des_xyzw[0], des_xyzw[1], des_xyzw[2], des_xyzw[3])
+    cur_q = R.Quaternion(curr_xyzw[0], curr_xyzw[1], curr_xyzw[2], curr_xyzw[3])
+
+    if des_q.dot(cur_q) < 0: # ensure shortest rotation - due to double cover issue
+      des_q = -des_q
+
+    err_q = des_q.inverse() * cur_q
+    err_q = err_q.normalized()
 
 
+    err_q_mag = np.sqrt(err_q.x**2 + err_q.y**2 + err_q.z**2)
+    err_xyzw = np.array([err_q.x, err_q.y, err_q.z, err_q.w])
 
-
-
-
-
-  tar_wps = test_wps
-
-  for wp in tar_wps:
-    print("[0113]> Moving towards %s" % wp[WPLA_NAME])
-
-    wp_reached = check_wp_reached(wp, WP_POS_TOL)
-    while not rospy.is_shutdown() and not wp_reached:
-
-      # move towards wp
-      # compute err_xyz, err_xyz_mag, err_xyzw, err_xyzw_mag
-      #
-      # compute tar_wp_step_xyz, tar_wp_step_xyzw
+    return err_xyzw, err_q_mag, err_q
 
 
 
-  # get cur_xyzxyzw
-  cur_pose = self._left_arm.endpoint_pose()
-  cur_xyz = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
-  cur_xyzw = np.array([cur_pose['orientation'].x, cur_pose['orientation'].y, cur_pose['orientation'].z, cur_pose['orientation'].w])
-  cur_xyzw = unroll_quaternion(cur_xyzw)
 
 
-  cur_rotm = Rotation.Quaternion(cur_pose['orientation'].x,
-                                 cur_pose['orientation'].y,
-                                  cur_pose['orientation'].z,
-                                  cur_pose['orientation'].w)
+  def check_wp_reached(self, wp):
+    '''
+    Docstring for check_wp_reached
+
+    :param self: self
+    :param wp: in wp list format
+    '''
+
+    curr_xyz = np.array(self._left_arm.endpoint_pose()['position'])
+    curr_xyzw = np.array(self._left_arm.endpoint_pose()['orientation'])
+    curr_xyzw = unroll_quaternion(curr_xyzw)
+    wp_xyz = np.array(wp[WPLA_POSE_X:WPLA_POSE_Z+1])
+    wp_xyzw = np.array(wp[WPLA_QUAT_X:WPLA_QUAT_W+1])
+    wp_xyzw = unroll_quaternion(wp_xyzw)
+
+    err_xyz = wp_xyz - curr_xyz
+    err_xyz_mag = np.linalg.norm(err_xyz)
+    err_xyzw, err_q_mag, err_q = self.get_quat_err(wp_xyzw, curr_xyzw)
+    # err_xyzw_mag = np.linalg.norm(err_xyzw)
+
+    # print("[0219]> err_xyz = %s" % err_xyz)
+    # print("[0220]> err_xyz_mag = %f" % err_xyz_mag)
+    # print("[0221]> err_xyzw = %s" % err_xyzw)
+    # print("[0222]> err_xyzw_mag = %f" % err_q_mag)
+
+    wp_reached = False
+    if err_xyz_mag < self._wp_pose_tol and err_q_mag < self._wp_quat_tol:
+      wp_reached = True
+      print("[0184]> WP %s reached." % wp[WPLA_NAME])
+      print("[0185]> err_xyz_mag = %f, err_xyzw_mag = %f" % (err_xyz_mag, err_q_mag))
+    else:
+      wp_reached = False
+      print("[0184]> WP %s NOT reached." % wp[WPLA_NAME])
+      print("[0185]> err_xyz_mag = %f, err_xyzw_mag = %f" % (err_xyz_mag, err_q_mag))
+
+    return wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw
+
+
+
+  def move_to_init_pose(self, wp_init):
+
+    pdb.set_trace()
+
+    print("print self._arm. joint angle labels")
+    print("[0205]> robot ja order: %s" % self._arm.joint_angles())
+    print("[0206]> WPLA_JA_ORDER: %s" % self._wpla_ja_order)
+    pdb.set_trace()
+
+    self._arm.set_joint_position_speed(self._ja_speed)
+
+    # ja_robot = reorder_joint_angles(wp_ja,
+    #                                 wp.get("jointangle_labels", jointangle_labels),
+    #                                 manipulator._joint_names)
+    # manipulator._left_arm.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
+    #                                     timeout=20.0,
+    #                                     threshold=accuracy)
+
+    init_reached, _, _, _, _ = self.check_wp_reached(wp_init)
+    return init_reached
+
+  def move_to_wp(self, wp):
+
+
+
+
+    # get cur_xyzxyzw
+    cur_pose = self._left_arm.endpoint_pose()
+    cur_xyz = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
+    cur_xyzw = np.array([cur_pose['orientation'].x, cur_pose['orientation'].y, cur_pose['orientation'].z, cur_pose['orientation'].w])
+    cur_xyzw = unroll_quaternion(cur_xyzw)
+
+
+    cur_rotm = R.Quaternion(cur_pose['orientation'].x,
+                                  cur_pose['orientation'].y,
+                                    cur_pose['orientation'].z,
+                                    cur_pose['orientation'].w)
 
 
     hdr = Header(stamp=rospy.Time.now(), frame_id='base')
@@ -256,6 +313,36 @@ def ik_test(limb):
         print("INVALID POSE - No Valid Joint Solution Found.")
 
     return 0
+
+def ik_test(limb):
+
+
+
+  # init
+  # load test
+  # init arm
+  arm = manipulation_manager()
+
+  # prompt 1 - overview
+  # move to init pose
+  arm.move_to_init_pose(wp_init)
+
+  #
+  tar_wps = test_wps
+
+  for wp in tar_wps:
+    print("[0113]> Moving towards %s" % wp[WPLA_NAME])
+
+    wp_reached = arm.check_wp_reached(wp)
+    while not rospy.is_shutdown() and not wp_reached:
+
+      # move towards wp
+      # compute err_xyz, err_xyz_mag, err_xyzw, err_xyzw_mag
+      #
+      # compute tar_wp_step_xyz, tar_wp_step_xyzw
+      arm.move_to_wp(wp)
+
+
 
 
 def main():

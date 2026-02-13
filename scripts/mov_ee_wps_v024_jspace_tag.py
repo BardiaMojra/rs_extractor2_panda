@@ -111,7 +111,7 @@ ROS_RQT_TCP_ORIENTATION_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/en
 ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/joint_states/position"
 
 
-mov_speed = 0.3 # 0.0 to 1.0
+mov_speed = 0.03 # 0.0 to 1.0
 accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 # USE_RPY = True
 CONTROL_FREQ_HZ = 100 # Hz
