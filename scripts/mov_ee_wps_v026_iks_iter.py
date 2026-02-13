@@ -13,7 +13,7 @@ import numpy as np
 
 import rospy
 import baxter_interface, baxter_pykdl
-import baxter_pykdl.Rotation as R
+from PyKDL import Rotation as R
 
 import pdb
 
@@ -129,6 +129,15 @@ class manipulation_manager(object): # manipulation manager
     self._ja_speed = JA_SPEED
 
 
+    self.rate = rospy.Rate(self._pub_rate)
+
+
+
+    # init IK SERVICE CLINENT NODE (the only node)
+    rospy.init_node("rsdk_ik_service_client")
+    self.ikns = "ExternalTools/" + self._arm + "/PositionKinematicsNode/IKService"
+    self.iksvc = rospy.ServiceProxy(self.ikns, SolvePositionIK)
+    self.ikreq = SolvePositionIKRequest()
 
     # ------------- Create baxter_interface limb instance
     self._left_arm = baxter_interface.limb.Limb(self._arm)
@@ -139,13 +148,6 @@ class manipulation_manager(object): # manipulation manager
     self._init_state = self._rs.state().enabled
     print("Enabling robot... ")
     self._rs.enable()
-
-
-    # init IK SERVICE CLINENT NODE (the only node)
-    rospy.init_node("rsdk_ik_service_client")
-    self.ikns = "ExternalTools/" + self._arm + "/PositionKinematicsNode/IKService"
-    self.iksvc = rospy.ServiceProxy(self.ikns, SolvePositionIK)
-    self.ikreq = SolvePositionIKRequest()
 
 
   def get_quat_err(self, des_xyzw, curr_xyzw):
@@ -334,6 +336,8 @@ class manipulation_manager(object): # manipulation manager
           print("INVALID POSE - No Valid Joint Solution Found.")
 
       wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
+
+      self.rate.sleep()
       # end of while
 
     print("[0339]> end of move_to_wp()...")
