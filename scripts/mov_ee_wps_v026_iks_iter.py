@@ -238,14 +238,13 @@ class manipulation_manager(object): # manipulation manager
     return nwp_xyz
 
 
-  def compute_next_increment_wp_quat(self, err_xyzw_mag, cur_xyz, wp_xyz):
+  def compute_next_increment_wp_quat(self, err_q_mag, cur_xyz, wp_xyz):
     """ compute the next xyz step towards destination """
-    t = self._ik_tcp_pos_step_size / err_xyz_mag
+    t = self._ik_tcp_quat_step_size / err_q_mag
     nwp_xyz = np.interp(cur_xyz, wp_xyz, t)
     return nwp_xyz
 
-      nX_xyz = self.compute_next_increment_wp_pose(err_xyz)
-      nQ_xyzw = self.compute_next_increment_wp_quat(err_xyzw)
+
 
   def move_to_wp(self, wp):
 
@@ -261,83 +260,86 @@ class manipulation_manager(object): # manipulation manager
     wp_xyzw = np.array(wp[WPLA_QUAT_X:WPLA_QUAT_W+1])
     wp_xyzw = unroll_quaternion(wp_xyzw)
 
-    wp_reached = False
+    wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
     while not rospy.is_shutdown() and not wp_reached:
 
-      wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
 
-      #todo compute the next
       nX_xyz = self.compute_next_increment_wp_pose(err_xyz_mag, cur_xyz, wp_xyz)
       nQ_xyzw = self.compute_next_increment_wp_quat(err_q_mag, cur_xyzw, wp_xyzw)
 
 
-    hdr = Header(stamp=rospy.Time.now(), frame_id='base')
-    poses = {
-        'left': PoseStamped(
-            header=hdr,
-            pose=Pose(
-                position=Point(
-                    x=0.657579481614,
-                    y=0.851981417433,
-                    z=0.0388352386502,
-                ),
-                orientation=Quaternion(
-                    x=-0.366894936773,
-                    y=0.885980397775,
-                    z=0.108155782462,
-                    w=0.262162481772,
-                ),
-            ),
-        ),
-        # 'right': PoseStamped(
-        #     header=hdr,
-        #     pose=Pose(
-        #         position=Point(
-        #             x=0.656982770038,
-        #             y=-0.852598021641,
-        #             z=0.0388609422173,
-        #         ),
-        #         orientation=Quaternion(
-        #             x=0.367048116303,
-        #             y=0.885911751787,
-        #             z=-0.108908281936,
-        #             w=0.261868353356,
-        #         ),
-        #     ),
-        # ),
-    }
 
-    self.ikreq.pose_stamp.append(poses[self._arm])
-    try:
-        rospy.wait_for_service(self.ns, 5.0)
-        resp = self.iksvc(self.ikreq)
-    except (rospy.ServiceException, rospy.ROSException), e:
-        rospy.logerr("Service call failed: %s" % (e,))
-        return 1
+      hdr = Header(stamp=rospy.Time.now(), frame_id='base')
+      poses = {
+          'left': PoseStamped(
+              header=hdr,
+              pose=Pose(
+                  position=Point(
+                      x = nX_xyz[0],
+                      y = nX_xyz[1],
+                      z = nX_xyz[2],
+                  ),
+                  orientation=Quaternion(
+                      x = nQ_xyzw[0],
+                      y = nQ_xyzw[1],
+                      z = nQ_xyzw[2],
+                      w = nQ_xyzw[3],
+                  ),
+              ),
+          ),
+          # 'right': PoseStamped(
+          #     header=hdr,
+          #     pose=Pose(
+          #         position=Point(
+          #             x=0.656982770038,
+          #             y=-0.852598021641,
+          #             z=0.0388609422173,
+          #         ),
+          #         orientation=Quaternion(
+          #             x=0.367048116303,
+          #             y=0.885911751787,
+          #             z=-0.108908281936,
+          #             w=0.261868353356,
+          #         ),
+          #     ),
+          # ),
+      }
 
-    # Check if result valid, and type of seed ultimately used to get solution
-    # convert rospy's string representation of uint8[]'s to int's
-    resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
-                               resp.result_type)
-    if (resp_seeds[0] != resp.RESULT_INVALID):
-        seed_str = {
-                    self.ikreq.SEED_USER: 'User Provided Seed',
-                    self.ikreq.SEED_CURRENT: 'Current Joint Angles',
-                    self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
-                   }.get(resp_seeds[0], 'None')
-        print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
-              (seed_str,))
-        # Format solution into Limb API-compatible dictionary
-        limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
-        print("\nIK Joint Solution:\n %s" % limb_joints)
-        print("------------------")
-        print("Response Message:\n%s" % resp)
-    else:
-        print("INVALID POSE - No Valid Joint Solution Found.")
+      self.ikreq.pose_stamp.append(poses[self._arm])
+      try:
+          rospy.wait_for_service(self.ns, 5.0)
+          resp = self.iksvc(self.ikreq)
+      except (rospy.ServiceException, rospy.ROSException), e:
+          rospy.logerr("Service call failed: %s" % (e,))
+          return 1
 
-    return 0
+      # Check if result valid, and type of seed ultimately used to get solution
+      # convert rospy's string representation of uint8[]'s to int's
+      resp_seeds = struct.unpack('<%dB' % len(resp.result_type),
+                                resp.result_type)
+      if (resp_seeds[0] != resp.RESULT_INVALID):
+          seed_str = {
+                      self.ikreq.SEED_USER: 'User Provided Seed',
+                      self.ikreq.SEED_CURRENT: 'Current Joint Angles',
+                      self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
+                    }.get(resp_seeds[0], 'None')
+          print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
+                (seed_str,))
+          # Format solution into Limb API-compatible dictionary
+          limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
+          print("\nIK Joint Solution:\n %s" % limb_joints)
+          print("------------------")
+          print("Response Message:\n%s" % resp)
+      else:
+          print("INVALID POSE - No Valid Joint Solution Found.")
 
-def ik_test(limb):
+      wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
+      # end of while
+
+    print("[0339]> end of move_to_wp()...")
+    return wp_reached
+
+def main():
 
 
 
@@ -350,7 +352,7 @@ def ik_test(limb):
   # move to init pose
   arm.move_to_init_pose(wp_init)
 
-  #
+  # load wps
   tar_wps = test_wps
 
   for wp in tar_wps:
@@ -363,15 +365,9 @@ def ik_test(limb):
       # compute err_xyz, err_xyz_mag, err_xyzw, err_xyzw_mag
       #
       # compute tar_wp_step_xyz, tar_wp_step_xyzw
-      arm.move_to_wp(wp)
+      wp_reached = arm.move_to_wp(wp)
 
 
-
-
-def main():
-
-
-    return ik_test(LIMB)
 
 if __name__ == '__main__':
     sys.exit(main())
