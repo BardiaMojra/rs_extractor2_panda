@@ -34,16 +34,17 @@ np.set_printoptions(formatter={'float': '{:.4g}'.format})
 
 ## --------------------------------------- config
 LIMB = 'left'
-WP_POSE_TOL = 0.01 # m
+WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.01 # q
 PUB_RATE = 100 # hz
-TCP_POSE_SPEED = .01 # m/s
-TCP_QUAT_SPEED = .01 # q/s
-TCP_POSE_ACC = .01 # m/s^2
-TCP_QUAT_ACC = .01 # q/s^2
+TCP_POSE_SPEED = .05 # m/s
+TCP_QUAT_SPEED = .005 # q/s
+TCP_POSE_ACC = .005 # m/s^2
+TCP_QUAT_ACC = .005 # q/s^2
 IK_TCP_POS_STEP_SIZE = TCP_POSE_SPEED / PUB_RATE # m
 IK_TCP_QUAT_STEP_SIZE = TCP_QUAT_SPEED / PUB_RATE # q
 JOINTANGLE_ACCURACY = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
+JOINTANGLE_TIMEOUT = 20.0 # seconds
 # WPLA_JA_ORDER = [ 'left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
 WPLA_JA_ORDER = [ 'left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2'] ## SWAPPED COLUMN
 # ROB_JA_ORDER = [ 'left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
@@ -96,6 +97,7 @@ wp_r8   = [ 26, "r8", 0.638581, 1.076137, 0.433897, -0.575703, 0.454212, 0.26017
 wp_r9   = [ 27, "r9", 0.649395, 0.925262, 0.389231, -0.575703, 0.454212, 0.260173, 0.628146, -1.076471017898589,   -0.0575242795457030, 1.6866118762800124, 1.840393450265525,   0.670349604305925, -0.4670971499111085, -2.722432403299638]
 
 test_wps = [wp_init, wp_l1, wp_l2, wp_l3, wp_l4, wp_init]
+test_wps = [wp_init, wp_c1, wp_c2, wp_c3, wp_c4, wp_init]
 
 
 def get_quat_w(err_xyz):
@@ -126,6 +128,7 @@ class manipulation_manager(object): # manipulation manager
     self._ik_tcp_pos_step_size = IK_TCP_POS_STEP_SIZE
     self._ik_tcp_quat_step_size = IK_TCP_QUAT_STEP_SIZE
     self._jointangle_tolerance = JOINTANGLE_ACCURACY
+    self._jointangle_timeout = JOINTANGLE_TIMEOUT
     self._wpla_ja_order = WPLA_JA_ORDER
     self._ja_speed = JA_SPEED
     # init IK SERVICE CLINENT NODE (the only node)
@@ -260,9 +263,16 @@ class manipulation_manager(object): # manipulation manager
     # ja_robot = reorder_joint_angles(wp_ja,
     #                                 wp.get("jointangle_labels", jointangle_labels),
     #                                 manipulator._joint_names)
-    # manipulator._left_arm.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
-    #                                     timeout=20.0,
-    #                                     threshold=accuracy)
+
+    print("[0265]> len(wp_init[WPLA_JA_0:WPLA_JA_6+1]): %d" % len(wp_init[WPLA_JA_0:WPLA_JA_6+1]))
+    # print("[]>")
+    # print("[]>")
+    # print("[]>")
+
+    self._left_arm.move_to_joint_positions(dict(zip(self._wpla_ja_order, \
+      wp_init[WPLA_JA_0:WPLA_JA_6+1])),
+                                        timeout=self._jointangle_timeout,
+                                        threshold=self._jointangle_tolerance)
 
     init_reached, _, _, _, _ = self.check_wp_reached(wp_init)
     return init_reached
@@ -311,6 +321,19 @@ class manipulation_manager(object): # manipulation manager
 
     wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
     while not rospy.is_shutdown() and not wp_reached:
+
+
+
+      cur_pose = self._left_arm.endpoint_pose()
+      cur_xyz = np.array([cur_pose['position'].x, cur_pose['position'].y, cur_pose['position'].z])
+      cur_xyzw = np.array([cur_pose['orientation'].x, cur_pose['orientation'].y, cur_pose['orientation'].z, cur_pose['orientation'].w])
+      cur_xyzw = unroll_quaternion(cur_xyzw)
+      wp_xyz = np.array(wp[WPLA_POSE_X:WPLA_POSE_Z+1])
+      wp_xyzw = np.array(wp[WPLA_QUAT_X:WPLA_QUAT_W+1])
+      wp_xyzw = unroll_quaternion(wp_xyzw)
+
+      wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw = self.check_wp_reached(wp)
+
 
 
       nX_xyz = self.compute_next_increment_wp_pose(err_xyz_mag, cur_xyz, wp_xyz)
