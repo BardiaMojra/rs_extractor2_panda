@@ -42,7 +42,7 @@ TCP_QUAT_SPEED = .01 # q/s
 TCP_POSE_ACC = .01 # m/s^2
 TCP_QUAT_ACC = .01 # q/s^2
 IK_TCP_POS_STEP_SIZE = TCP_POSE_SPEED / PUB_RATE # m
-IK_TCP_POS_STEP_SIZE = TCP_QUAT_SPEED / PUB_RATE # m
+IK_TCP_QUAT_STEP_SIZE = TCP_QUAT_SPEED / PUB_RATE # q
 JOINTANGLE_ACCURACY = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 # WPLA_JA_ORDER = [ 'left_e0', 'left_e1', 'left_s0', 'left_s1', 'left_w0', 'left_w1', 'left_w2']
 WPLA_JA_ORDER = [ 'left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2'] ## SWAPPED COLUMN
@@ -124,7 +124,7 @@ class manipulation_manager(object): # manipulation manager
     self._tcp_pose_acc = TCP_POSE_ACC
     self._tcp_quat_acc = TCP_POSE_ACC
     self._ik_tcp_pos_step_size = IK_TCP_POS_STEP_SIZE
-    self._ik_tcp_quat_step_size = IK_TCP_POS_STEP_SIZE
+    self._ik_tcp_quat_step_size = IK_TCP_QUAT_STEP_SIZE
     self._jointangle_tolerance = JOINTANGLE_ACCURACY
     self._wpla_ja_order = WPLA_JA_ORDER
     self._ja_speed = JA_SPEED
@@ -146,7 +146,7 @@ class manipulation_manager(object): # manipulation manager
     self._rs.enable()
 
 
-  def get_quat_err(self, des_xyzw, curr_xyzw):
+  def get_quat_err_old(self, des_xyzw, curr_xyzw):
     des_xyzw = unroll_quaternion(des_xyzw)
     curr_xyzw = unroll_quaternion(curr_xyzw)
 
@@ -155,7 +155,9 @@ class manipulation_manager(object): # manipulation manager
 
     pdb.set_trace()
     if np.dot(des_q.GetQuaternion(), cur_q.GetQuaternion()) < 0: # ensure shortest rotation - due to double cover issue
-      des_q = -des_q
+      des_xyzw = -des_xyzw
+      des_q = R.Quaternion(des_xyzw[0], des_xyzw[1], des_xyzw[2], des_xyzw[3])
+      print("[0160]> des_q: %s" % str(des_q))
 
     err_q = des_q.GetQuaternion().inverse() * cur_q.GetQuaternion()
     err_q = err_q.normalized()
@@ -166,10 +168,42 @@ class manipulation_manager(object): # manipulation manager
     err_q_mag = np.sqrt(err_q.x**2 + err_q.y**2 + err_q.z**2)
     err_xyzw = np.array([err_q.x, err_q.y, err_q.z, err_q.w])
 
-
-
-
     return err_xyzw, err_q_mag, err_q
+
+
+  def get_quat_err(self, des_xyzw, cur_xyzw):
+    """
+    Computes orientation error for Jacobian IK.
+    Format: [x, y, z, w]
+    """
+    # 1. Shortest path check (4D Dot Product)
+    # Including the last term (w) is essential
+    dot = np.dot(cur_xyzw, des_xyzw)
+    if dot < 0.0:
+        des_xyzw = -des_xyzw
+
+    # 2. Compute Error Quaternion: q_e = des_xyzw * q_current_inv
+    # Extract components (w is last)
+    x1, y1, z1, w1 = des_xyzw
+
+    # q_current_inv (conjugate) is [-x, -y, -z, w]
+    x2, y2, z2, w2 = -cur_xyzw[0], -cur_xyzw[1], -cur_xyzw[2], cur_xyzw[3]
+
+    # Hamilton Product logic adjusted for [x, y, z, w] layout:
+    w_e = w1*w2 - x1*x2 - y1*y2 - z1*z2
+    x_e = w1*x2 + x1*w2 + y1*z2 - z1*y2
+    y_e = w1*y2 - x1*z2 + y1*w2 + z1*x2
+    z_e = w1*z2 + x1*y2 - y1*x2 + z1*w2
+
+    # 3. Extract 3D Angular Error Vector (e_o)
+    # The sign of w_e ensures we take the shortest path in the log map
+    sign = 1.0 if w_e >= 0 else -1.0
+    err_xyz = 2.0 * sign * np.array([x_e, y_e, z_e])
+
+    err_mag = np.sqrt(err_xyz[0]**2 + err_xyz[1]**2 + err_xyz[2]**2)
+
+    return err_xyz, err_mag
+
 
 
 
@@ -184,15 +218,15 @@ class manipulation_manager(object): # manipulation manager
     '''
 
     curr_xyz = np.array(self._left_arm.endpoint_pose()['position'])
-    curr_xyzw = np.array(self._left_arm.endpoint_pose()['orientation'])
-    curr_xyzw = unroll_quaternion(curr_xyzw)
+    cur_xyzw = np.array(self._left_arm.endpoint_pose()['orientation'])
+    cur_xyzw = unroll_quaternion(cur_xyzw)
     wp_xyz = np.array(wp[WPLA_POSE_X:WPLA_POSE_Z+1])
     wp_xyzw = np.array(wp[WPLA_QUAT_X:WPLA_QUAT_W+1])
     wp_xyzw = unroll_quaternion(wp_xyzw)
 
     err_xyz = wp_xyz - curr_xyz
     err_xyz_mag = np.linalg.norm(err_xyz)
-    err_xyzw, err_q_mag, err_q = self.get_quat_err(wp_xyzw, curr_xyzw)
+    q_err_xyz, q_err_mag = self.get_quat_err(wp_xyzw, cur_xyzw)
     # err_xyzw_mag = np.linalg.norm(err_xyzw)
 
     # print("[0219]> err_xyz = %s" % err_xyz)
@@ -201,16 +235,16 @@ class manipulation_manager(object): # manipulation manager
     # print("[0222]> err_xyzw_mag = %f" % err_q_mag)
 
     wp_reached = False
-    if err_xyz_mag < self._wp_pose_tol and err_q_mag < self._wp_quat_tol:
+    if err_xyz_mag < self._wp_pose_tol and q_err_mag < self._wp_quat_tol:
       wp_reached = True
       print("[0184]> WP %s reached." % wp[WPLA_NAME])
-      print("[0185]> err_xyz_mag = %f, err_xyzw_mag = %f" % (err_xyz_mag, err_q_mag))
+      print("[0185]> err_xyz_mag = %f, err_xyzw_mag = %f" % (err_xyz_mag, q_err_mag))
     else:
       wp_reached = False
       print("[0184]> WP %s NOT reached." % wp[WPLA_NAME])
-      print("[0185]> err_xyz_mag = %f, err_xyzw_mag = %f" % (err_xyz_mag, err_q_mag))
+      print("[0185]> err_xyz_mag = %f, err_xyzw_mag = %f" % (err_xyz_mag, q_err_mag))
 
-    return wp_reached, err_xyz_mag, err_q_mag, err_xyz, err_xyzw
+    return wp_reached, err_xyz_mag, q_err_mag, err_xyz, q_err_xyz
 
 
 
@@ -235,17 +269,29 @@ class manipulation_manager(object): # manipulation manager
 
 
   def compute_next_increment_wp_pose(self, err_xyz_mag, cur_xyz, wp_xyz):
-    """ compute the next xyz step towards destination """
+    """Compute the next Cartesian step toward the target waypoint."""
+    if err_xyz_mag <= self._ik_tcp_pos_step_size:
+      return wp_xyz.copy()
     t = self._ik_tcp_pos_step_size / err_xyz_mag
-    nwp_xyz = np.interp(cur_xyz, wp_xyz, t)
+    nwp_xyz = cur_xyz + t * (wp_xyz - cur_xyz)
     return nwp_xyz
 
 
-  def compute_next_increment_wp_quat(self, err_q_mag, cur_xyz, wp_xyz):
-    """ compute the next xyz step towards destination """
-    t = self._ik_tcp_quat_step_size / err_q_mag
-    nwp_xyz = np.interp(cur_xyz, wp_xyz, t)
-    return nwp_xyz
+  def compute_next_increment_wp_quat(self, err_q_mag, cur_xyzw, wp_xyzw):
+    """Compute the next quaternion step toward the target waypoint."""
+    wp_xyzw = wp_xyzw.copy()
+    if np.dot(cur_xyzw, wp_xyzw) < 0.0:
+      wp_xyzw = -wp_xyzw
+
+    if err_q_mag <= self._ik_tcp_quat_step_size:
+      nwp_xyzw = wp_xyzw
+    else:
+      t = self._ik_tcp_quat_step_size / err_q_mag
+      nwp_xyzw = cur_xyzw + t * (wp_xyzw - cur_xyzw)
+
+    nwp_xyzw = nwp_xyzw / np.linalg.norm(nwp_xyzw)
+    nwp_xyzw = unroll_quaternion(nwp_xyzw)
+    return nwp_xyzw
 
 
 
@@ -308,10 +354,11 @@ class manipulation_manager(object): # manipulation manager
           # ),
       }
 
-      self.ikreq.pose_stamp.append(poses[self._left_arm])
+      ikreq = SolvePositionIKRequest()
+      ikreq.pose_stamp.append(poses[self._arm])
       try:
           rospy.wait_for_service(self.ikns, 5.0)
-          resp = self.iksvc(self.ikreq)
+          resp = self.iksvc(ikreq)
       except (rospy.ServiceException, rospy.ROSException), e:
           rospy.logerr("Service call failed: %s" % (e,))
           return 1
@@ -322,14 +369,15 @@ class manipulation_manager(object): # manipulation manager
                                 resp.result_type)
       if (resp_seeds[0] != resp.RESULT_INVALID):
           seed_str = {
-                      self.ikreq.SEED_USER: 'User Provided Seed',
-                      self.ikreq.SEED_CURRENT: 'Current Joint Angles',
-                      self.ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
+                      ikreq.SEED_USER: 'User Provided Seed',
+                      ikreq.SEED_CURRENT: 'Current Joint Angles',
+                      ikreq.SEED_NS_MAP: 'Nullspace Setpoints',
                     }.get(resp_seeds[0], 'None')
           print("SUCCESS - Valid Joint Solution Found from Seed Type: %s" %
                 (seed_str,))
           # Format solution into Limb API-compatible dictionary
           limb_joints = dict(zip(resp.joints[0].name, resp.joints[0].position))
+          self._left_arm.set_joint_positions(limb_joints)
           print("\nIK Joint Solution:\n %s" % limb_joints)
           print("------------------")
           print("Response Message:\n%s" % resp)
@@ -363,7 +411,7 @@ def main():
   for wp in tar_wps:
     print("[0113]> Moving towards %s" % wp[WPLA_NAME])
 
-    wp_reached = arm.check_wp_reached(wp)
+    wp_reached, _, _, _, _= arm.check_wp_reached(wp)
     while not rospy.is_shutdown() and not wp_reached:
 
       # move towards wp
