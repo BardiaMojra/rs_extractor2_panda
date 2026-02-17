@@ -8,8 +8,12 @@ import math
 import sys
 import time
 
+import actionlib
 import rospy
+from actionlib_msgs.msg import GoalStatus
+from control_msgs.msg import FollowJointTrajectoryAction, FollowJointTrajectoryGoal
 from geometry_msgs.msg import Pose
+from sensor_msgs.msg import JointState
 
 import moveit_commander
 
@@ -39,8 +43,15 @@ JUMP_THRESHOLD = 0.0 # jump_threshold
 CARTESIAN_FRACTION_REQUIRED = 0.999
 EXEC_VEL_SCALE = 0.10
 EXEC_ACC_SCALE = 0.10
+AVOID_COLLISIONS = False
 STATE_WAIT_TIMEOUT = 8.0  # seconds (wall time)
 STATE_MAX_AGE = 1.0       # seconds (ROS time)
+STATE_MAX_FUTURE_SKEW = 0.25  # seconds
+JOINT_STATES_TOPIC = '/robot/joint_states'
+LEFT_FJT_ACTION_NS = '/robot/limb/left/follow_joint_trajectory'
+FJT_SERVER_WAIT_TIMEOUT = 5.0
+FJT_EXEC_WAIT_TIMEOUT = 30.0
+MOVE_GROUP_WAIT_FOR_SERVERS = 60.0
 
 
 WPLA_NUM    = 0
@@ -135,9 +146,21 @@ def get_joint_state_topics():
   return [name for name, msg_type in topics if msg_type == 'sensor_msgs/JointState']
 
 
-def wait_for_fresh_robot_state(robot, timeout_sec=STATE_WAIT_TIMEOUT, max_age_sec=STATE_MAX_AGE):
+def build_roscpp_argv(argv):
+  roscpp_argv = list(argv)
+  has_joint_states_remap = any(
+      arg.startswith('joint_states:=') or arg.startswith('/joint_states:=')
+      for arg in roscpp_argv
+  )
+  if not has_joint_states_remap:
+    roscpp_argv.append('joint_states:=%s' % JOINT_STATES_TOPIC)
+  return roscpp_argv
+
+
+def wait_for_fresh_robot_state(group, timeout_sec=STATE_WAIT_TIMEOUT, max_age_sec=STATE_MAX_AGE):
   start_wall = time.time()
-  last_reason = "no state received yet"
+  last_reason = "no joint state received yet"
+  got_topic_sample = False
 
   while not rospy.is_shutdown() and (time.time() - start_wall) < timeout_sec:
     now = rospy.Time.now()
@@ -147,46 +170,103 @@ def wait_for_fresh_robot_state(robot, timeout_sec=STATE_WAIT_TIMEOUT, max_age_se
       rospy.sleep(0.1)
       continue
 
+    # Ground truth freshness check from the actual JointState topic.
     try:
-      state = robot.get_current_state()
-    except Exception as exc:
-      last_reason = "robot.get_current_state() failed: %s" % exc
+      js = rospy.wait_for_message(JOINT_STATES_TOPIC, JointState, timeout=0.25)
+      got_topic_sample = True
+    except rospy.ROSException:
+      last_reason = "no messages on %s" % JOINT_STATES_TOPIC
       rospy.sleep(0.1)
       continue
 
-    joint_state = state.joint_state
-    if not joint_state.name:
-      last_reason = "joint_state is empty"
+    if not js.name:
+      last_reason = "received empty JointState on %s" % JOINT_STATES_TOPIC
       rospy.sleep(0.1)
       continue
 
-    stamp = joint_state.header.stamp
+    stamp = js.header.stamp
     if stamp.to_sec() == 0.0:
-      last_reason = "joint_state stamp is 0.0"
+      last_reason = "JointState stamp is 0.0 on %s" % JOINT_STATES_TOPIC
       rospy.sleep(0.1)
       continue
 
     age = (now - stamp).to_sec()
+    if age < -STATE_MAX_FUTURE_SKEW:
+      last_reason = "JointState timestamp is in the future by %.3fs" % (-age)
+      rospy.sleep(0.1)
+      continue
     if age < 0.0:
-      last_reason = "joint_state timestamp is in the future by %.3fs" % (-age)
-      rospy.sleep(0.1)
-      continue
+      age = 0.0
     if age > max_age_sec:
-      last_reason = "joint_state is stale by %.3fs (max %.3fs)" % (age, max_age_sec)
+      last_reason = "JointState is stale by %.3fs (max %.3fs)" % (age, max_age_sec)
       rospy.sleep(0.1)
       continue
 
-    return True, age, len(joint_state.name), "fresh"
+    # Then confirm MoveIt can actually read current joint values.
+    try:
+      joints = group.get_current_joint_values()
+    except Exception as exc:
+      last_reason = "MoveIt get_current_joint_values failed: %s" % exc
+      rospy.sleep(0.1)
+      continue
+    if len(joints) == 0:
+      last_reason = "MoveIt current joint vector is empty"
+      rospy.sleep(0.1)
+      continue
 
+    return True, age, len(joints), "fresh"
+
+  if got_topic_sample:
+    last_reason = "%s; MoveIt did not become ready" % last_reason
   return False, None, None, last_reason
 
 
+def execute_with_follow_joint_trajectory(client, plan):
+  points = len(plan.joint_trajectory.points)
+  if points == 0:
+    rospy.logerr("Trajectory has zero points; skipping execution.")
+    return False
+
+  goal = FollowJointTrajectoryGoal()
+  goal.trajectory = plan.joint_trajectory
+  goal.goal_time_tolerance = rospy.Duration(1.0)
+
+  client.send_goal(goal)
+  finished = client.wait_for_result(rospy.Duration(FJT_EXEC_WAIT_TIMEOUT))
+  if not finished:
+    client.cancel_goal()
+    rospy.logerr("Trajectory action timeout after %.1fs.", FJT_EXEC_WAIT_TIMEOUT)
+    return False
+
+  state = client.get_state()
+  result = client.get_result()
+  if state != GoalStatus.SUCCEEDED:
+    code = getattr(result, 'error_code', None)
+    text = getattr(result, 'error_string', '')
+    rospy.logerr(
+        "Trajectory action failed (state=%s error_code=%s error_string='%s').",
+        state, code, text
+    )
+    return False
+
+  return True
+
+
 def main():
-  moveit_commander.roscpp_initialize(sys.argv)
+  roscpp_argv = build_roscpp_argv(sys.argv)
+  moveit_commander.roscpp_initialize(roscpp_argv)
   rospy.init_node('baxter_cartesian_move')
 
-  robot = moveit_commander.RobotCommander()
-  group = moveit_commander.MoveGroupCommander("left_arm")
+  group = moveit_commander.MoveGroupCommander("left_arm", wait_for_servers=MOVE_GROUP_WAIT_FOR_SERVERS)
+  traj_client = actionlib.SimpleActionClient(LEFT_FJT_ACTION_NS, FollowJointTrajectoryAction)
+  if not traj_client.wait_for_server(rospy.Duration(FJT_SERVER_WAIT_TIMEOUT)):
+    rospy.logerr(
+        "No FollowJointTrajectory server at %s (waited %.1fs).",
+        LEFT_FJT_ACTION_NS, FJT_SERVER_WAIT_TIMEOUT
+    )
+    rospy.logerr("Start Baxter JT action server before running this script.")
+    moveit_commander.roscpp_shutdown()
+    return 6
   group.allow_replanning(True)
   group.set_planning_time(10.0)
   group.set_num_planning_attempts(5)
@@ -194,9 +274,11 @@ def main():
   group.set_goal_orientation_tolerance(WP_QUAT_TOL)
   group.set_max_velocity_scaling_factor(EXEC_VEL_SCALE)
   group.set_max_acceleration_scaling_factor(EXEC_ACC_SCALE)
+  if not AVOID_COLLISIONS:
+    rospy.logwarn("Cartesian planning is running with collision checks disabled.")
 
   state_ok, state_age, state_joint_count, state_reason = wait_for_fresh_robot_state(
-      robot, timeout_sec=STATE_WAIT_TIMEOUT, max_age_sec=STATE_MAX_AGE
+      group, timeout_sec=STATE_WAIT_TIMEOUT, max_age_sec=STATE_MAX_AGE
   )
   if not state_ok:
     rospy.logerr("No fresh robot state available: %s", state_reason)
@@ -229,7 +311,8 @@ def main():
     plan, fraction = group.compute_cartesian_path(
         [target],
         EEF_STEP,
-        JUMP_THRESHOLD
+        JUMP_THRESHOLD,
+        AVOID_COLLISIONS
     )
     points = len(plan.joint_trajectory.points)
     rospy.loginfo(
@@ -252,13 +335,13 @@ def main():
 
     # Retime to keep Baxter's joint trajectory controller happier.
     try:
-      plan = group.retime_trajectory(robot.get_current_state(), plan, EXEC_VEL_SCALE, EXEC_ACC_SCALE)
+      plan = group.retime_trajectory(group.get_current_state(), plan, EXEC_VEL_SCALE, EXEC_ACC_SCALE)
     except TypeError:
-      plan = group.retime_trajectory(robot.get_current_state(), plan, EXEC_VEL_SCALE)
+      plan = group.retime_trajectory(group.get_current_state(), plan, EXEC_VEL_SCALE)
     except Exception as exc:
       rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", label, exc)
 
-    ok = group.execute(plan, wait=True)
+    ok = execute_with_follow_joint_trajectory(traj_client, plan)
     group.stop()
     if not ok:
       rospy.logerr("Controller execution failed at waypoint '%s'.", label)
