@@ -5,6 +5,7 @@
 Baxter RSDK Inverse Kinematics Example
 """
 import math
+import numbers
 import sys
 import time
 
@@ -41,8 +42,17 @@ JA_SPEED = .03 # rad/s
 EEF_STEP = .01 # m - eef_step (resolution in meters)
 JUMP_THRESHOLD = 0.0 # jump_threshold
 CARTESIAN_FRACTION_REQUIRED = 0.999
-EXEC_VEL_SCALE = 0.10
+EXEC_VEL_SCALE = 1.0
 EXEC_ACC_SCALE = 0.10
+# Keep None to preserve current behavior (no explicit effort command per point).
+# Set to a single float (Nm) for all joints, or a 7-element list/tuple.
+# [ s0, s1, e0, e1, w0, w1, w2]
+
+# [e0, e1, e2, e3, e4, e5, e6] # default 2.0
+# left_s0, left_s1, left_e0, left_e1: max magnitude 50.0 Nm
+# left_w0, left_w1, left_w2: max magnitude 15.0 Nm
+TRAJ_POINT_EFFORT = None # default 2.0
+TRAJ_POINT_EFFORT = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0] # default 2.0
 AVOID_COLLISIONS = False
 STATE_WAIT_TIMEOUT = 8.0  # seconds (wall time)
 STATE_MAX_AGE = 1.0       # seconds (ROS time)
@@ -50,7 +60,7 @@ STATE_MAX_FUTURE_SKEW = 0.25  # seconds
 JOINT_STATES_TOPIC = '/robot/joint_states'
 LEFT_FJT_ACTION_NS = '/robot/limb/left/follow_joint_trajectory'
 FJT_SERVER_WAIT_TIMEOUT = 5.0
-FJT_EXEC_WAIT_TIMEOUT = 30.0
+FJT_EXEC_WAIT_TIMEOUT = 60.0
 MOVE_GROUP_WAIT_FOR_SERVERS = 60.0
 
 
@@ -100,8 +110,10 @@ wp_r7   = [ 25, "r7", 0.793732, 1.186533, 0.343696, -0.575703, 0.454212, 0.26017
 wp_r8   = [ 26, "r8", 0.638581, 1.076137, 0.433897, -0.575703, 0.454212, 0.260173, 0.628146, -0.7244224270788866,   0.1998009976220751, 1.8484468494019235, 1.5194079704005024,  0.426446659032145, -0.3965340336683794, -2.838247952784987]
 wp_r9   = [ 27, "r9", 0.649395, 0.925262, 0.389231, -0.575703, 0.454212, 0.260173, 0.628146, -1.076471017898589,   -0.0575242795457030, 1.6866118762800124, 1.840393450265525,   0.670349604305925, -0.4670971499111085, -2.722432403299638]
 
-test_wps = [wp_init, wp_l1, wp_l2, wp_l3, wp_l4, wp_init]
-test_wps = [wp_init, wp_c1, wp_c2, wp_c3, wp_c4, wp_init]
+# test_wps = [wp_init, wp_l1, wp_l2, wp_l3, wp_l4, wp_init]
+# test_wps = [wp_init, wp_c1, wp_c2, wp_c3, wp_c4, wp_init]
+# test_wps = [wp_init, wp_c5, wp_c3, wp_c6, wp_init]
+test_wps = [wp_init, wp_l1, wp_l2, wp_l3, wp_l4, wp_l5, wp_l6, wp_l7, wp_l8, wp_l9, wp_init]
 
 
 
@@ -252,6 +264,57 @@ def execute_with_follow_joint_trajectory(client, plan):
   return True
 
 
+def apply_effort_override(plan, effort_setting):
+  if effort_setting is None:
+    return plan
+
+  joint_names = plan.joint_trajectory.joint_names
+  joint_count = len(joint_names)
+  if joint_count == 0:
+    rospy.logwarn("Cannot apply effort override: trajectory has no joint names.")
+    return plan
+
+  if isinstance(effort_setting, numbers.Number):
+    effort_vector = [float(effort_setting)] * joint_count
+  elif isinstance(effort_setting, (list, tuple)):
+    if len(effort_setting) != joint_count:
+      rospy.logwarn(
+          "Ignoring effort override: got %d values but trajectory has %d joints.",
+          len(effort_setting), joint_count
+      )
+      return plan
+    effort_vector = [float(v) for v in effort_setting]
+  else:
+    rospy.logwarn("Ignoring effort override: unsupported type %s.", type(effort_setting))
+    return plan
+
+  for pt in plan.joint_trajectory.points:
+    pt.effort = list(effort_vector)
+  return plan
+
+
+def execute_with_move_group(group, plan):
+  points = len(plan.joint_trajectory.points)
+  if points == 0:
+    rospy.logerr("Trajectory has zero points; skipping execution.")
+    return False
+
+  try:
+    success = group.execute(plan, wait=True)
+  except TypeError:
+    # Backward compatibility with older MoveIt Python API signatures.
+    success = group.execute(plan)
+  except Exception as exc:
+    rospy.logerr("MoveIt execute() failed: %s", exc)
+    return False
+
+  if not success:
+    rospy.logerr("MoveIt execute() returned failure.")
+    return False
+
+  return True
+
+
 def main():
   roscpp_argv = build_roscpp_argv(sys.argv)
   moveit_commander.roscpp_initialize(roscpp_argv)
@@ -259,14 +322,19 @@ def main():
 
   group = moveit_commander.MoveGroupCommander("left_arm", wait_for_servers=MOVE_GROUP_WAIT_FOR_SERVERS)
   traj_client = actionlib.SimpleActionClient(LEFT_FJT_ACTION_NS, FollowJointTrajectoryAction)
-  if not traj_client.wait_for_server(rospy.Duration(FJT_SERVER_WAIT_TIMEOUT)):
-    rospy.logerr(
-        "No FollowJointTrajectory server at %s (waited %.1fs).",
+  use_fjt = traj_client.wait_for_server(rospy.Duration(FJT_SERVER_WAIT_TIMEOUT))
+  if use_fjt:
+    rospy.loginfo("Using FollowJointTrajectory execution via %s.", LEFT_FJT_ACTION_NS)
+  else:
+    rospy.logwarn(
+        "No FollowJointTrajectory server at %s (waited %.1fs). "
+        "Falling back to MoveIt execute() via /execute_trajectory.",
         LEFT_FJT_ACTION_NS, FJT_SERVER_WAIT_TIMEOUT
     )
-    rospy.logerr("Start Baxter JT action server before running this script.")
-    moveit_commander.roscpp_shutdown()
-    return 6
+    rospy.logwarn(
+        "Start Baxter JT action server if you need direct execution on %s.",
+        LEFT_FJT_ACTION_NS
+    )
   group.allow_replanning(True)
   group.set_planning_time(10.0)
   group.set_num_planning_attempts(5)
@@ -274,6 +342,10 @@ def main():
   group.set_goal_orientation_tolerance(WP_QUAT_TOL)
   group.set_max_velocity_scaling_factor(EXEC_VEL_SCALE)
   group.set_max_acceleration_scaling_factor(EXEC_ACC_SCALE)
+  if TRAJ_POINT_EFFORT is None:
+    rospy.loginfo("Trajectory effort override: disabled (planner/controller default).")
+  else:
+    rospy.loginfo("Trajectory effort override: %s", str(TRAJ_POINT_EFFORT))
   if not AVOID_COLLISIONS:
     rospy.logwarn("Cartesian planning is running with collision checks disabled.")
 
@@ -341,7 +413,12 @@ def main():
     except Exception as exc:
       rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", label, exc)
 
-    ok = execute_with_follow_joint_trajectory(traj_client, plan)
+    plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+
+    if use_fjt:
+      ok = execute_with_follow_joint_trajectory(traj_client, plan)
+    else:
+      ok = execute_with_move_group(group, plan)
     group.stop()
     if not ok:
       rospy.logerr("Controller execution failed at waypoint '%s'.", label)
