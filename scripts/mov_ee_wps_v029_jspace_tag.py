@@ -134,12 +134,20 @@ JUMP_THRESHOLD = 0.0 # jump_threshold
 CARTESIAN_FRACTION_REQUIRED = 0.999
 EXEC_VEL_SCALE = 1.0
 EXEC_ACC_SCALE = 0.10
+#####
+MANIPULATOR_NODE_NAME = 'baxter_cartesian_move'
+MOVE_GROUP_NAME = 'left_arm'
+# [e0, e1, e2, e3, e4, e5, e6] # default 2.0
+# left_s0, left_s1, left_e0, left_e1: max magnitude 50.0 Nm
+# left_w0, left_w1, left_w2: max magnitude 15.0 Nm
 TRAJ_POINT_EFFORT = None # default 2.0
 TRAJ_POINT_EFFORT = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0] # default 2.0
 AVOID_COLLISIONS = False
 STATE_WAIT_TIMEOUT = 8.0  # seconds (wall time)
 STATE_MAX_AGE = 1.0       # seconds (ROS time)
 STATE_MAX_FUTURE_SKEW = 0.25  # seconds
+MOVE_GROUP_PLANNING_TIME = 10.0 # secs
+MOVE_GROUP_PLANNING_ATTEMPTS = 5
 JOINT_STATES_TOPIC = '/robot/joint_states'
 LEFT_FJT_ACTION_NS = '/robot/limb/left/follow_joint_trajectory'
 FJT_SERVER_WAIT_TIMEOUT = 5.0
@@ -245,79 +253,24 @@ def reorder_joint_angles(joint_angles, from_labels, to_labels):
 
 class debug_publisher(object):
   def __init__(self):
-    # '/debug/x_err_mag/data/'
-    # '/debug/q_err_mag/data/'
-    # rqt_plot /debug/x_err_mag/data /debug/q_err_mag/data
-
-    # Namespace is optional; use "~" (private) params if desired.
     self.pub_x_err   = rospy.Publisher('/debug/err_mag', Float64, queue_size=10)
-
-    # self.pub_x_err   = rospy.Publisher('/debug/x_err_mag', Float64, queue_size=10)
-    # self.pub_q_err   = rospy.Publisher('/debug/q_err_mag',   Float64, queue_size=10)
-    # self.pub_meas  = rospy.Publisher('/debug/meas',  Float64, queue_size=10)
-
-    # self.pub_pos  = rospy.Publisher('/debug/pos_xyz',    Float64MultiArray, queue_size=10)
-    # self.pub_quat = rospy.Publisher('/debug/quat_xyzw',  Float64MultiArray, queue_size=10)
-    # self.pub_rpy  = rospy.Publisher('/debug/rpy',        Float64MultiArray, queue_size=10)
-
-    # rqt_plot  /debug/cur_pos_xyz/data[0]/ /debug/cur_pos_xyz/data[1] /debug/cur_pos_xyz/data[2]
-    #           /debug/tar_pos_xyz/data[0] /debug/tar_pos_xyz/data[1] /debug/tar_pos_xyz/data[2]
-    #           /debug/xyz_err/data[0] /debug/xyz_err/data[1] /debug/xyz_err/data[2]
     self.pub_cur_xyzxyzw  = rospy.Publisher('/debug/cur_xyzxyzw', Float64MultiArray, queue_size=10)
     self.pub_tar_xyzxyzw  = rospy.Publisher('/debug/tar_xyzxyzw', Float64MultiArray, queue_size=10)
     self.pub_arm_jpsj_mat = rospy.Publisher('/debug/arm_jpsj_mat', Float64MultiArray, queue_size=10)
-    # Array topic: pose = [x, y, z]
-    # self.pub_cur_pos_xyz  = rospy.Publisher('/debug/cur_pos_xyz', Float64MultiArray, queue_size=10)
-    # self.pub_tar_pos_xyz  = rospy.Publisher('/debug/tar_pos_xyz', Float64MultiArray, queue_size=10)
     self.pub_xyz_err      = rospy.Publisher('/debug/xyz_err', Float64MultiArray, queue_size=10)
     self.pub_q_dot        = rospy.Publisher('/debug/q_dot', Float64MultiArray, queue_size=10)
-    # if USE_RPY:
-      # rqt_plot  /debug/cur_ori_rpy/data[0]/ /debug/cur_ori_rpy/data[1] /debug/cur_ori_rpy/data[2]
-      #           /debug/tar_ori_rpy/data[0] /debug/tar_ori_rpy/data[1] /debug/tar_ori_rpy/data[2]
-      #           /debug/rpy_err/data[0] /debug/rpy_err/data[1] /debug/rpy_err/data[2]
-    # self.pub_cur_ori_rpy  = rospy.Publisher('/debug/cur_ori_rpy', Float64MultiArray, queue_size=10)
-    # self.pub_tar_ori_rpy  = rospy.Publisher('/debug/tar_ori_rpy', Float64MultiArray, queue_size=10)
-    # self.pub_rpy_err      = rospy.Publisher('/debug/rpy_err', Float64MultiArray, queue_size=10)
-    # else:
-      # rqt_plot  /debug/cur_ori_xyzw/data[0]/ /debug/cur_ori_xyzw/data[1] /debug/cur_ori_xyzw/data[2]
-      #           /debug/tar_ori_xyzw/data[0] /debug/tar_ori_xyzw/data[1] /debug/tar_ori_xyzw/data[2]
-      #           /debug/xyzw_err/data[0] /debug/xyzw_err/data[1] /debug/xyzw_err/data[2]
-    # self.pub_cur_ori_xyzw = rospy.Publisher('/debug/cur_ori_xyzw', Float64MultiArray, queue_size=10)
-    # self.pub_tar_ori_xyzw = rospy.Publisher('/debug/tar_ori_xyzw', Float64MultiArray, queue_size=10)
-    # self.pub_xyzw_err     = rospy.Publisher('/debug/xyzw_err', Float64MultiArray, queue_size=10)
-
 
     self.rate_hz = rospy.get_param('~rate_hz', DBGR_PUBLISH_RATE_HZ)
     self.rate = rospy.Rate(self.rate_hz)
-    # (Optional) pre-build layout metadata once
-
-    # Pre-build layouts once
-    # self.layout_pos  = self.make_layout("xyz", 3)
-    # self.layout_quat = self.make_layout("xyzw", 4)
-    # self.layout_rpy  = self.make_layout("rpy", 3)
-
 
     self.layout_cur_tcp_xyzxyzw  = self.make_layout("xyzxyzw", 7)
     self.layout_tar_tcp_xyzxyzw  = self.make_layout("xyzxyzw", 7)
     self.layout_arm_jpsj_mat  = self.make_layout("mat", 36)
 
-
-    # self.layout_cur_tcp_xyz  = self.make_layout("xyz", 3)
-    # self.layout_tar_tcp_xyz  = self.make_layout("xyz", 3)
     self.layout_err_tcp_xyz      = self.make_layout("xyz", 3)
     self.layout_q_dot      = self.make_layout("xyz", 7)
 
-    # if USE_RPY:
-    # self.layout_cur_tcp_rpy  = self.make_layout("rpy", 3)
-    # self.layout_tar_tcp_rpy  = self.make_layout("rpy", 3)
-    # self.layout_err_tcp_rpy  = self.make_layout("rpy", 3)
-    # else:
-    # Use quaternions (x,y,z,w) for rotation debug topics
-    # self.layout_cur_tcp_xyzw = self.make_layout("quat", 4)
-    # self.layout_tar_tcp_xyzw = self.make_layout("quat", 4)
-    # self.layout_err_tcp_xyzw = self.make_layout("quat", 4)
-
-    # return
+    return
 
   def make_layout(self, label, size):
     """ Creates a 1D MultiArray layout for rqt/debug readability."""
@@ -350,44 +303,27 @@ class debug_publisher(object):
     self.pub_array(self.pub_tar_xyzxyzw, self.layout_tar_tcp_xyzxyzw, tar_xyzxyzw)
     self.pub_array(self.pub_cur_xyzxyzw, self.layout_cur_tcp_xyzxyzw, cur_xyzxyzw)
     self.pub_array(self.pub_arm_jpsj_mat, self.layout_arm_jpsj_mat, jpsj_mat)
-
-
-
-    # self.pub_x_err.publish(Float64(err_mag))
-    # self.pub_q_err.publish(Float64(q_err_mag))
-    # self.pub_array(self.pub_cur_pos_xyz, self.layout_cur_tcp_xyz, cur_pos_xyz)
-    # self.pub_array(self.pub_tar_pos_xyz, self.layout_tar_tcp_xyz, tar_pos_xyz)
-    # self.pub_array(self.pub_xyz_err, self.layout_err_tcp_xyz, xyz_err)
-    # if USE_RPY:
-    # self.pub_array(self.pub_cur_ori_rpy, self.layout_cur_tcp_rpy, cur_ori_rpy)
-    # self.pub_array(self.pub_tar_ori_rpy, self.layout_tar_tcp_rpy, tar_ori_rpy)
-    # self.pub_array(self.pub_rpy_err, self.layout_err_tcp_rpy, rpy_err)
-    # else:
-    # self.pub_array(self.pub_cur_ori_xyzw, self.layout_cur_tcp_xyzw, cur_ori_xyzw)
-    # self.pub_array(self.pub_tar_ori_xyzw, self.layout_tar_tcp_xyzw, tar_ori_xyzw)
-    # self.pub_array(self.pub_xyzw_err, self.layout_err_tcp_xyzw, xyzw_err)
     return
 
 # ----------------------------------------------------- end of ros debugger class
 
 class waypoint_obj:
-  def __init__(self, wp_number, wp_name, startend, tcp_xyz, tcp_xyzw, joint_angles):
+  def __init__(self, wp_number, wp_name, tcp_xyz, tcp_xyzw, joint_angles):
     self.wp_number = int(wp_number)
     self.wp_name = wp_name
-    self.startend = startend # "start" or "end"
     self.tcp_xyz = tcp_xyz
     self.tcp_xyzw = tcp_xyzw
     self.joint_angles = joint_angles
     self.jointangle_labels = jointangle_labels
-    # self.wp_xyzxyzwja6d = tcp_xyz + tcp_xyzw + joint_angles
 
     print("Created waypoint_obj: %s" % self.wp_name)
     # print("  wp.wp_xyzxyzwja6d: %s" % str(self.wp_xyzxyzwja6d))
     # pdb.set_trace()
 
 
-
 def load_wps_moveit(wps):
+  print("[0317]> nbug")
+  pdb.set_trace()
   waypoints = []
   for wp in wps:
     wpose = Pose()
@@ -504,84 +440,157 @@ def wait_for_fresh_robot_state(group, timeout_sec=STATE_WAIT_TIMEOUT, max_age_se
 
 
 
+def execute_with_follow_joint_trajectory(client, plan):
+  points = len(plan.joint_trajectory.points)
+  if points == 0:
+    rospy.logerr("Trajectory has zero points; skipping execution.")
+    return False
+
+  goal = FollowJointTrajectoryGoal()
+  goal.trajectory = plan.joint_trajectory
+  goal.goal_time_tolerance = rospy.Duration(1.0)
+
+  client.send_goal(goal)
+  finished = client.wait_for_result(rospy.Duration(FJT_EXEC_WAIT_TIMEOUT))
+  if not finished:
+    client.cancel_goal()
+    rospy.logerr("Trajectory action timeout after %.1fs.", FJT_EXEC_WAIT_TIMEOUT)
+    return False
+
+  state = client.get_state()
+  result = client.get_result()
+  if state != GoalStatus.SUCCEEDED:
+    code = getattr(result, 'error_code', None)
+    text = getattr(result, 'error_string', '')
+    rospy.logerr(
+        "Trajectory action failed (state=%s error_code=%s error_string='%s').",
+        state, code, text
+    )
+    return False
+
+  return True
+
+
+def apply_effort_override(plan, effort_setting):
+  if effort_setting is None:
+    return plan
+
+  joint_names = plan.joint_trajectory.joint_names
+  joint_count = len(joint_names)
+  if joint_count == 0:
+    rospy.logwarn("Cannot apply effort override: trajectory has no joint names.")
+    return plan
+
+  if isinstance(effort_setting, numbers.Number):
+    effort_vector = [float(effort_setting)] * joint_count
+  elif isinstance(effort_setting, (list, tuple)):
+    if len(effort_setting) != joint_count:
+      rospy.logwarn(
+          "Ignoring effort override: got %d values but trajectory has %d joints.",
+          len(effort_setting), joint_count
+      )
+      return plan
+    effort_vector = [float(v) for v in effort_setting]
+  else:
+    rospy.logwarn("Ignoring effort override: unsupported type %s.", type(effort_setting))
+    return plan
+
+  for pt in plan.joint_trajectory.points:
+    pt.effort = list(effort_vector)
+  return plan
+
+
+def execute_with_move_group(group, plan):
+  points = len(plan.joint_trajectory.points)
+  if points == 0:
+    rospy.logerr("Trajectory has zero points; skipping execution.")
+    return False
+
+  try:
+    success = group.execute(plan, wait=True)
+  except TypeError:
+    # Backward compatibility with older MoveIt Python API signatures.
+    success = group.execute(plan)
+  except Exception as exc:
+    rospy.logerr("MoveIt execute() failed: %s", exc)
+    return False
+
+  if not success:
+    rospy.logerr("MoveIt execute() returned failure.")
+    return False
+
+  return True
+
+
 
 
 # ----------------------------------------------------- waypoint manipulation class
 class manipulation_manager(object): # manipulation manager
-  def __init__(self):
+  def __init__(self, roscpp_argv):
     # ------------------------------------------- General
-    self._speed = mov_speed
-    self._accuracy = accuracy
-    self.waypoints = list()
+    # self._speed = mov_speed
+    # self._accuracy = accuracy
+    # self.waypoints = list()
 
 
 
-    # ------------- Create baxter_interface limb instance
-    self._arm = limb
-    self._left_arm = baxter_interface.limb.Limb(self._arm)
-    self._left_joint_names = self._left_arm.joint_names()
-    # --------------------------  Verify robot is enabled
-    print("Getting robot state... ")
-    self._rs = baxter_interface.RobotEnable()
-    self._init_state = self._rs.state().enabled
-    print("Enabling robot... ")
-    self._rs.enable()
 
-    # Gravity compensation should be active once the robot is enabled.
-    # Subscribe to the torque stream and wait for a recent message so we
-    # don't start moving with gravity compensation suppressed.
-    self._grav_comp_active = False
-    self._last_grav_comp_msg_time = None
-    self._grav_topic = "/robot/limb/%s/gravity_compensation_torques" % self._arm
-    self._grav_comp_sub = rospy.Subscriber(
-        self._grav_topic, SEAJointState, self._grav_comp_cb, queue_size=1)
-    self._wait_for_gravity_compensation(timeout=GRAV_COMP_TIMEOUT_S)
+    # moveit config and init
+    print("[0321]> roscpp_argv: %s" % str(roscpp_argv))
+    pdb.set_trace()
 
-    # Jacobian helper for velocity control.
-    self.bax_kdl = baxter_pykdl.baxter_kinematics(self._arm)
-    # Cache joint order Baxter expects (s0, s1, e0, e1, w0, w1, w2).
-    self._joint_names = list(getattr(self.bax_kdl, "_joint_names", self._left_arm.joint_names()))
-    print("self._joint_names: %s  " % str(self._joint_names))
-    # Sanity check: KDL joint order must match Limb joint order.
-    limb_order = list(self._left_arm.joint_names())
-    if self._joint_names != limb_order:
-      rospy.logwarn("KDL joint order (%s) differs from Limb order (%s); velocity mapping could be wrong",
-                    self._joint_names, limb_order)
+    moveit_commander.roscpp_initialize(roscpp_argv)
+    rospy.init_node(MANIPULATOR_NODE_NAME, anonymous=True)
+
+    self.group = moveit_commander.MoveGroupCommander(MOVE_GROUP_NAME, wait_for_servers=MOVE_GROUP_WAIT_FOR_SERVERS)
+    self.traj_client = actionlib.SimpleActionClient(LEFT_FJT_ACTION_NS, FollowJointTrajectoryAction)
+    self.use_fjt = self.traj_client.wait_for_server(rospy.Duration(FJT_SERVER_WAIT_TIMEOUT)) # type: ignore
+
+    if self.use_fjt:
+      rospy.loginfo("Using FollowJointTrajectory execution via %s.", LEFT_FJT_ACTION_NS)
     else:
-      rospy.loginfo("Joint order OK: %s", self._joint_names)
+      rospy.logwarn(
+          "No FollowJointTrajectory server at %s (waited %.1fs). "
+          "Falling back to MoveIt execute() via /execute_trajectory.",
+          LEFT_FJT_ACTION_NS, FJT_SERVER_WAIT_TIMEOUT)
+      rospy.logwarn(
+          "Start Baxter JT action server if you need direct execution on %s.",
+          LEFT_FJT_ACTION_NS)
+    self.group.allow_replanning(True)
+    self.group.set_planning_time(MOVE_GROUP_PLANNING_TIME)
+    self.group.set_num_planning_attempts(MOVE_GROUP_PLANNING_ATTEMPTS)
+    self.group.set_goal_position_tolerance(WP_POSE_TOL)
+    self.group.set_goal_orientation_tolerance(WP_QUAT_TOL)
+    self.group.set_max_velocity_scaling_factor(EXEC_VEL_SCALE)
+    self.group.set_max_acceleration_scaling_factor(EXEC_ACC_SCALE)
+    if TRAJ_POINT_EFFORT is None:
+      rospy.loginfo("Trajectory effort override: disabled (planner/controller default).")
+    else:
+      rospy.loginfo("Trajectory effort override: %s", str(TRAJ_POINT_EFFORT))
+    if not AVOID_COLLISIONS:
+      rospy.logwarn("Cartesian planning is running with collision checks disabled.")
 
-    # rospy.init_node("rsdk_ik_service_client")
-    if MOVEIT_IK_SERVICE_ENABLED:
-      self.IK_ns = IK_NS
-      self.iksvc = rospy.ServiceProxy(self.IK_ns, SolvePositionIK)
-      self.ikreq = SolvePositionIKRequest()
-      # MoveIt IK service (compute_ik)
-      self.moveit_ik_ns = MOVEIT_IK_NS
-      self.moveit_iksvc = rospy.ServiceProxy(self.moveit_ik_ns, GetPositionIK)
-
-
-    # -----------------------------  Create Navigator I/O
-    self._navigator_io = baxter_interface.Navigator(self._arm)
-
-    if BAXTER_IK_SERVICE_ENABLED:
-      # --------------------  create IK service client node
-      rospy.init_node(RSDK_IK_CLIENT_NS)
-      self.ik_nodespace = RSDK_IK_NS
-      self.iksvc = rospy.ServiceProxy(self.ik_nodespace, SolvePositionIK)
-      self.ikreq = SolvePositionIKRequest()
+    # end of init
 
 
 
-    self._pub_rate = rospy.Publisher('robot/joint_state_publish_rate',
-                                      UInt16, queue_size=10)
-    self.control_rate = CONTROL_FREQ_HZ  # Hz
-    self.KP = TCP_KP # position gain
-    self.KO = TCP_KO # orientation gain
-    self.dist_tol = TCP_DIST_TOL # 5 cm
-    self.rot_tol = TCP_ROT_TOL # ~30 degrees
-    self.dist_step = TCP_DIST_STEP # 1 cm
-    self.quat_step = TCP_QUAT_STEP #5
-    self._pub_rate.publish(self.control_rate)
+  def check_rob_status(self):
+    state_ok, state_age, state_joint_count, state_reason = wait_for_fresh_robot_state(
+        self.group, timeout_sec=STATE_WAIT_TIMEOUT, max_age_sec=STATE_MAX_AGE
+    )
+    if not state_ok:
+      rospy.logerr("No fresh robot state available: %s", state_reason)
+      rospy.logerr("use_sim_time=%s ros_time=%.3f", rospy.get_param('/use_sim_time', False), rospy.Time.now().to_sec())
+      rospy.logerr("Published JointState topics: %s", get_joint_state_topics())
+      moveit_commander.roscpp_shutdown()
+      return 5
+    rospy.loginfo("Current robot state is fresh (joints=%d, age=%.3fs).", state_joint_count, state_age)
+    return
+
+
+
+
+
 
   def mov_wp_jacobian(self, wp, dbgr):
 

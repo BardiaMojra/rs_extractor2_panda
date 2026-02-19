@@ -18,6 +18,8 @@ from sensor_msgs.msg import JointState
 
 import moveit_commander
 
+import pdb
+
 
 ## --------------------------------------- config
 LIMB = 'left'
@@ -318,12 +320,17 @@ def execute_with_move_group(group, plan):
 
 def main():
   roscpp_argv = build_roscpp_argv(sys.argv)
+  print("[0321]> roscpp_argv: %s" % str(roscpp_argv))
+  pdb.set_trace()
+
   moveit_commander.roscpp_initialize(roscpp_argv)
   rospy.init_node('baxter_cartesian_move')
 
   group = moveit_commander.MoveGroupCommander("left_arm", wait_for_servers=MOVE_GROUP_WAIT_FOR_SERVERS)
   traj_client = actionlib.SimpleActionClient(LEFT_FJT_ACTION_NS, FollowJointTrajectoryAction)
   use_fjt = traj_client.wait_for_server(rospy.Duration(FJT_SERVER_WAIT_TIMEOUT))
+
+
   if use_fjt:
     rospy.loginfo("Using FollowJointTrajectory execution via %s.", LEFT_FJT_ACTION_NS)
   else:
@@ -350,6 +357,9 @@ def main():
   if not AVOID_COLLISIONS:
     rospy.logwarn("Cartesian planning is running with collision checks disabled.")
 
+
+
+
   state_ok, state_age, state_joint_count, state_reason = wait_for_fresh_robot_state(
       group, timeout_sec=STATE_WAIT_TIMEOUT, max_age_sec=STATE_MAX_AGE
   )
@@ -360,6 +370,10 @@ def main():
     moveit_commander.roscpp_shutdown()
     return 5
   rospy.loginfo("Current robot state is fresh (joints=%d, age=%.3fs).", state_joint_count, state_age)
+
+
+
+
 
   waypoint_labels = [wp[WPLA_NAME] for wp in test_wps]
   waypoints = load_wps_moveit(test_wps)
