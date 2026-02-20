@@ -49,15 +49,20 @@ NUM_TESTS = 5 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
 # SESSION_NAME = "dataset_session_004_newformat"
 SESSION_NAME = "dataset_session_000_qual"
+SESSION_NAME = "dataset_session_001"
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions #
+# QUAL_TEST_EN = True
+QUAL_TEST_EN = False
 TEST_LEN = 3
-QUAL_TEST_EN = True
-# QUAL_TEST_EN = False
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
-TCP_SPEED = 0.1 # m/s
-TCP_ACCEL = 0.1 # m/s^2
-
+WP_JOINT_VEL = .3 # rad/s
+WP_TCP_VEL = 1.0 # m/s
+WP_TCP_ACCEL = 0.10 # m/s^2
+WP_POSE_TOL = 0.03 # m
+WP_QUAT_TOL = 0.01 # q
+TESTRUN_SLEEP_SECS = 2.0 # seconds
+WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
 
 
 # Default orientation (same for all waypoints)
@@ -224,10 +229,16 @@ class dyn_test_obj:
     # self.wp_end = wp_end
     self.wp_set = wp_list
     self.wp_init = wp_init
-    self.tcp_speed = TCP_SPEED  # m/s
-    self.tcp_accel = TCP_ACCEL  # m/s^2
-    self.testrun_loop = TESTRUN_LOOP  # number of times to repeat the test
-    self.waypoint_loop = WAYPOINT_LOOP  # number of times to repeat the waypoint motion within a test run
+
+    # self.tcp_speed = TCP_SPEED  # m/s
+    # self.tcp_accel = TCP_ACCEL  # m/s^2
+    # self.testrun_loop = TESTRUN_LOOP  # number of times to repeat the test
+    # self.waypoint_loop = WAYPOINT_LOOP  # number of times to repeat the waypoint motion within a test run
+
+
+
+
+
 
 def _normalize_waypoint_entry(entry):
   """
@@ -1100,11 +1111,20 @@ def main():
         "test_id": int(idx),
         "test_name": test_name,
         "wp_list": list(wp_list),
-        "test_length": int(TEST_LEN),
+        "num_tests": int(NUM_TESTS),
+        "random_seed": int(RANDOM_SEED),
+        "session_name": SESSION_NAME,
+        "qual_test_en": QUAL_TEST_EN,
+        "test_len": int(TEST_LEN),
         "waypoint_loop": int(WAYPOINT_LOOP),
         "testrun_loop": int(TESTRUN_LOOP),
-        "tcp_speed": float(TCP_SPEED),
-        "tcp_accel": float(TCP_ACCEL),
+        "wp_joint_vel": float(WP_JOINT_VEL),
+        "wp_tcp_vel": float(WP_TCP_VEL),
+        "wp_tcp_accel": float(WP_TCP_ACCEL),
+        "wp_pose_tol": float(WP_POSE_TOL),
+        "wp_quat_tol": float(WP_QUAT_TOL),
+        "testrun_sleep_secs": float(TESTRUN_SLEEP_SECS),
+        "wp_sleep_secs": float(WP_SLEEP_SECS),
     }
 
     with open(config_yaml_path, "w") as f:

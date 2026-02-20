@@ -128,12 +128,23 @@ DBGR_PUBLISH_RATE_HZ = 50  # Hz
 ##################################################################
 # moveit manipulation planner config
 ##################################################################
-JOINT_VEL = .3 # rad/s
-EXEC_VEL_SCALE = 1.0 # m/s
-EXEC_ACC_SCALE = 0.10 # m/s^2
+WAYPOINT_LOOP = 2
+TESTRUN_LOOP = 1
+WP_JOINT_VEL = .3 # rad/s
+WP_TCP_VEL = 1.0 # m/s
+WP_TCP_ACCEL = 0.10 # m/s^2
 WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.01 # q
-EEF_STEP = .01 # m - eef_step (resolution in meters)
+USE_TEST_CONFIG_WP_SETTINGS_ENABLED = False
+USE_TEST_CONFIG_WP_SETTINGS_ENABLED = True
+
+TESTRUN_SLEEP_SECS = 2.0 # seconds
+WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
+
+
+
+
+TCP_STEP_RESOLUTION = .01 # m - eef_step (resolution in meters)
 JUMP_THRESHOLD = 0.0 # jump_threshold
 CARTESIAN_FRACTION_REQUIRED = 0.999
 #####
@@ -497,7 +508,7 @@ def execute_with_move_group(group, plan):
 class manipulation_manager(object): # manipulation manager
   def __init__(self):
     # ------------------------------------------- General
-    self._joint_vel = JOINT_VEL
+    self._joint_vel = WP_JOINT_VEL
     self._joint_accuracy = accuracy
     self._joint_names = jointangle_labels
 
@@ -540,8 +551,8 @@ class manipulation_manager(object): # manipulation manager
     self.group.set_num_planning_attempts(MOVE_GROUP_PLANNING_ATTEMPTS)
     self.group.set_goal_position_tolerance(WP_POSE_TOL)
     self.group.set_goal_orientation_tolerance(WP_QUAT_TOL)
-    self.group.set_max_velocity_scaling_factor(EXEC_VEL_SCALE)
-    self.group.set_max_acceleration_scaling_factor(EXEC_ACC_SCALE)
+    self.group.set_max_velocity_scaling_factor(WP_TCP_VEL)
+    self.group.set_max_acceleration_scaling_factor(WP_TCP_ACCEL)
     if TRAJ_POINT_EFFORT is None:
       rospy.loginfo("Trajectory effort override: disabled (planner/controller default).")
     else:
@@ -593,60 +604,63 @@ class manipulation_manager(object): # manipulation manager
 
     wp_attemp = 3
 
-    if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
+    for attempt in range(wp_attemp):
+
+      if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
+        rospy.loginfo(
+            "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
+            wp_idx + 1, wps_len, wp.name(), pos_err, quat_err
+        )
+        continue
+
+      self.group.set_start_state_to_current_state()
+      plan, fraction = self.group.compute_cartesian_path(
+          [tar_pose],
+          TCP_STEP_RESOLUTION,
+          JUMP_THRESHOLD,
+          AVOID_COLLISIONS
+      )
+
+      points = len(plan.joint_trajectory.points)
       rospy.loginfo(
-          "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
-          wp_idx + 1, wps_len, wp.name(), pos_err, quat_err
+          "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
+          wp_idx + 1, wps_len, wp.name(), fraction, points, pos_err, quat_err
       )
-      continue
 
-    self.group.set_start_state_to_current_state()
-    plan, fraction = self.group.compute_cartesian_path(
-        [tar_pose],
-        EEF_STEP,
-        JUMP_THRESHOLD,
-        AVOID_COLLISIONS
-    )
-    points = len(plan.joint_trajectory.points)
-    rospy.loginfo(
-        "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
-        wp_idx + 1, wps_len, wp.name(), fraction, points, pos_err, quat_err
-    )
+      if fraction < CARTESIAN_FRACTION_REQUIRED:
+        rospy.logerr(
+            "Skipping execution for '%s': incomplete Cartesian plan (fraction=%.3f).",
+            label, fraction
+        )
+        moveit_commander.roscpp_shutdown() #type:ignore
+        return 2
 
-    if fraction < CARTESIAN_FRACTION_REQUIRED:
-      rospy.logerr(
-          "Skipping execution for '%s': incomplete Cartesian plan (fraction=%.3f).",
-          label, fraction
-      )
-      moveit_commander.roscpp_shutdown()
-      return 2
+      if points == 0:
+        rospy.logerr("Skipping execution for '%s': no trajectory points.", label)
+        moveit_commander.roscpp_shutdown() #type:ignore
+        return 3
 
-    if points == 0:
-      rospy.logerr("Skipping execution for '%s': no trajectory points.", label)
-      moveit_commander.roscpp_shutdown()
-      return 3
+      # Retime to keep Baxter's joint trajectory controller happier.
+      try:
+        plan = self.group.retime_trajectory(self.group.get_current_state(), plan, WP_TCP_VEL, WP_TCP_ACCEL)
+      except TypeError:
+        plan = self.group.retime_trajectory(self.group.get_current_state(), plan, WP_TCP_VEL)
+      except Exception as exc:
+        rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", label, exc)
 
-    # Retime to keep Baxter's joint trajectory controller happier.
-    try:
-      plan = group.retime_trajectory(group.get_current_state(), plan, EXEC_VEL_SCALE, EXEC_ACC_SCALE)
-    except TypeError:
-      plan = group.retime_trajectory(group.get_current_state(), plan, EXEC_VEL_SCALE)
-    except Exception as exc:
-      rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", label, exc)
+      plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
 
-    plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+      if self.use_fjt:
+        ok = execute_with_follow_joint_trajectory(self.traj_client, plan)
+      else:
+        ok = execute_with_move_group(self.group, plan)
+      self.group.stop()
+      if not ok:
+        rospy.logerr("Controller execution failed at waypoint '%s'.", label)
+        moveit_commander.roscpp_shutdown() #type:ignore
+        return 4
 
-    if use_fjt:
-      ok = execute_with_follow_joint_trajectory(traj_client, plan)
-    else:
-      ok = execute_with_move_group(group, plan)
-    group.stop()
-    if not ok:
-      rospy.logerr("Controller execution failed at waypoint '%s'.", label)
-      moveit_commander.roscpp_shutdown()
-      return 4
-
-    rospy.sleep(0.2)
+      rospy.sleep(0.2)
 
 
 
@@ -676,7 +690,16 @@ class Test_Config:
 
     # -- load defaults
     # self.traj_increment_m = 0.05 # 5 cm
-    self.testrun_sleep_secs = 2.0 # seconds
+
+
+    self.wp_joint_vel = WP_JOINT_VEL
+    self.wp_tcp_vel = WP_TCP_VEL
+    self.wp_tcp_accel = WP_TCP_ACCEL
+    self.wp_pose_tol = WP_POSE_TOL
+    self.wp_quat_tol = WP_QUAT_TOL
+
+    self.testrun_sleep_secs = TESTRUN_SLEEP_SECS
+    self.wp_sleep_secs = WP_SLEEP_SECS # seconds
 
     print("[ln:0090]>Loaded test config from: %s" % self.test_cfg_yaml_path)
     # pdb.set_trace()
@@ -718,14 +741,27 @@ class Test_Config:
       sys.exit(1)
 
     self.wp_list = wp_entries
+    self.test_name = test_obj.get('test_name', self.test_name)
+    self.test_id = test_obj.get('test_id')
+
+    self.test_length = int(test_obj.get('test_length', len(wp_names)))
 
     self.testrun_loop = int(test_obj.get('testrun_loop', 1))
-    self.test_name = test_obj.get('test_name', self.test_name)
     self.waypoint_loop = int(test_obj.get('waypoint_loop', 1))
+
     self.tcp_accel = test_obj.get('tcp_accel')
     self.tcp_speed = test_obj.get('tcp_speed')
-    self.test_id = test_obj.get('test_id')
-    self.test_length = int(test_obj.get('test_length', len(wp_names)))
+
+
+
+
+    if USE_TEST_CONFIG_WP_SETTINGS_ENABLED:
+      WP_JOINT_VEL = .3 # rad/s
+      WP_TCP_VEL = self.tcp_speed
+      WP_TCP_ACCEL = 0.10 # m/s^2
+      WP_POSE_TOL = 0.03 # m
+      WP_QUAT_TOL = 0.01 # q
+
 
     return test_obj
 
