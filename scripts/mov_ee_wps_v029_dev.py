@@ -128,6 +128,9 @@ DBGR_PUBLISH_RATE_HZ = 50  # Hz
 ##################################################################
 # moveit manipulation planner config
 ##################################################################
+
+QUAL_TEST_EN = False
+TEST_LEN = 3
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
 WP_JOINT_VEL = .3 # rad/s
@@ -135,13 +138,16 @@ WP_TCP_VEL = 1.0 # m/s
 WP_TCP_ACCEL = 0.10 # m/s^2
 WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.01 # q
-USE_TEST_CONFIG_WP_SETTINGS_ENABLED = False
-USE_TEST_CONFIG_WP_SETTINGS_ENABLED = True
-
+USE_LOCAL_CONFIG_SELECT = False
+# USE_TEST_CONFIG_WP_SETTINGS_ENABLED = True
 TESTRUN_SLEEP_SECS = 2.0 # seconds
 WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
 
 
+## --- enable local overwrites
+USE_LOCAL_CONFIG_SELECT = False
+USE_LOCAL_WPS_LIST = False
+WPS_LIST_LOCAL = ["wp_init", "wp_c5", "wp_c3", "wp_c6", "wp_init"]
 
 
 TCP_STEP_RESOLUTION = .01 # m - eef_step (resolution in meters)
@@ -720,7 +726,11 @@ class Test_Config:
       sys.stderr.write("Test config %s must be a mapping of keys to values\n" % yaml_path)
       sys.exit(1)
 
-    wp_names = test_obj.get('wp_list') or []
+
+    if USE_LOCAL_WPS_LIST:
+      wp_names = WPS_LIST_LOCAL
+    else:
+      wp_names = test_obj.get('wp_list') or []
 
     if not isinstance(wp_names, (list, tuple)):
       wp_names = [wp_names]
@@ -741,27 +751,36 @@ class Test_Config:
       sys.exit(1)
 
     self.wp_list = wp_entries
-    self.test_name = test_obj.get('test_name', self.test_name)
-    self.test_id = test_obj.get('test_id')
 
-    self.test_length = int(test_obj.get('test_length', len(wp_names)))
+    self.qual_test_en = test_obj.get('qual_test_en', QUAL_TEST_EN)
+    self.num_tests = int(test_obj.get('num_tests'))
+    self.random_seed = int(test_obj.get('random_seed'))
+    self.session_name = test_obj.get('session_name')
+    self.test_id = int(test_obj.get('test_id'))
+    self.test_len = int(test_obj.get('test_len', TEST_LEN))
+    self.test_name = test_obj.get('test_name', )
+    self.testrun_loop = int(test_obj.get('testrun_loop', TESTRUN_LOOP))
+    self.waypoint_loop = int(test_obj.get('waypoint_loop', WAYPOINT_LOOP))
+    self.testrun_sleep_secs = float(test_obj.get('testrun_sleep_secs', TESTRUN_SLEEP_SECS))
+    self.wp_sleep_secs = float(test_obj.get('wp_sleep_secs', WP_SLEEP_SECS))
+    self.wp_joint_vel = float(test_obj.get('wp_joint_vel', WP_JOINT_VEL))
+    self.wp_pose_tol = float(test_obj.get('wp_pose_tol', WP_POSE_TOL))
+    self.wp_quat_tol = float(test_obj.get('wp_quat_tol', WP_QUAT_TOL))
+    self.wp_tcp_accel = float(test_obj.get('wp_tcp_accel', WP_TCP_ACCEL))
+    self.wp_tcp_vel = float(test_obj.get('wp_tcp_vel', WP_TCP_VEL))
 
-    self.testrun_loop = int(test_obj.get('testrun_loop', 1))
-    self.waypoint_loop = int(test_obj.get('waypoint_loop', 1))
-
-    self.tcp_accel = test_obj.get('tcp_accel')
-    self.tcp_speed = test_obj.get('tcp_speed')
-
-
-
-
-    if USE_TEST_CONFIG_WP_SETTINGS_ENABLED:
-      WP_JOINT_VEL = .3 # rad/s
-      WP_TCP_VEL = self.tcp_speed
-      WP_TCP_ACCEL = 0.10 # m/s^2
-      WP_POSE_TOL = 0.03 # m
-      WP_QUAT_TOL = 0.01 # q
-
+    if USE_LOCAL_CONFIG_SELECT:
+      self.qual_test_en =  QUAL_TEST_EN
+      self.test_len = TEST_LEN
+      self.testrun_loop = TESTRUN_LOOP
+      self.waypoint_loop = WAYPOINT_LOOP
+      self.testrun_sleep_secs = TESTRUN_SLEEP_SECS
+      self.wp_sleep_secs = WP_SLEEP_SECS
+      self.wp_joint_vel = WP_JOINT_VEL
+      self.wp_pose_tol = WP_POSE_TOL
+      self.wp_quat_tol = WP_QUAT_TOL
+      self.wp_tcp_accel = WP_TCP_ACCEL
+      self.wp_tcp_vel = WP_TCP_VEL
 
     return test_obj
 
