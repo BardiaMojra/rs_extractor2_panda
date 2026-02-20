@@ -377,10 +377,14 @@ def main():
 
   waypoint_labels = [wp[WPLA_NAME] for wp in test_wps]
   waypoints = load_wps_moveit(test_wps)
+
+
   if not waypoints:
     rospy.logerr("No waypoints configured.")
     moveit_commander.roscpp_shutdown()
     return 1
+
+
 
   for idx, target in enumerate(waypoints):
     label = waypoint_labels[idx]
