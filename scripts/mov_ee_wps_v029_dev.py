@@ -125,6 +125,10 @@ accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 FULL_JSPACE_ENABLE = False
 DBGR_PUBLISH_RATE_HZ = 50  # Hz
 
+GET_CURRENT_JOINTANGLES_ATTEMPT_MAX = 5
+CHECK_ROB_STATUS_ATTEMPT_MAX = 5
+CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS = 0.5
+
 ##################################################################
 # moveit manipulation planner config
 ##################################################################
@@ -525,7 +529,16 @@ class manipulation_manager(object): # manipulation manager
 
     # ------------- Create baxter_interface limb instance
     self._arm = LIMB
-    self._left_arm = baxter_interface.limb.Limb(self._arm)
+    for i in range(GET_CURRENT_JOINTANGLES_ATTEMPT_MAX):
+        try:
+            self._left_arm = baxter_interface.limb.Limb(self._arm)
+            break
+        except OSError as e:
+            rospy.logwarn("Limb init failed. Retrying... (%d/%d)", i + 1, GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
+            if i == GET_CURRENT_JOINTANGLES_ATTEMPT_MAX - 1:
+                rospy.logerr("Limb init failed after %d attempts. Exiting.", GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
+                raise e
+            rospy.sleep(1.0)
     self._left_joint_names = self._left_arm.joint_names()
     # --------------------------  Verify robot is enabled
     print("Getting robot state... ")
@@ -604,6 +617,15 @@ class manipulation_manager(object): # manipulation manager
 
   def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr):
 
+    for i in range(CHECK_ROB_STATUS_ATTEMPT_MAX):
+        if self.check_rob_status() is None:
+            break
+        rospy.logwarn("check_rob_status failed. Retrying... (%d/%d)", i + 1, CHECK_ROB_STATUS_ATTEMPT_MAX)
+        if i == CHECK_ROB_STATUS_ATTEMPT_MAX - 1:
+            rospy.logerr("Aborting mov_wp_moveit due to bad robot state after %d attempts.", CHECK_ROB_STATUS_ATTEMPT_MAX)
+            return
+        rospy.sleep(CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS)
+
     pdb.set_trace()
     wp_name = wp.wp_name
     tar_pose = wp.pose
@@ -615,13 +637,14 @@ class manipulation_manager(object): # manipulation manager
 
     for attempt in range(WP_MOVEIT_ATTEMPT_MAX):
 
-      print("[0618]>%s [wp/stk: %s/%s]>%s[%s]>%s[attempt: $s/%s] %s" \
-        % (GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2)), CYAN, wp_name, RED, str(attempt), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
+      print("[0618]> %s[wp/stk:%s/%s]>%s[%s]>%s[attempt:%s/%s]%s" % (
+          GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, RED, str(attempt+1), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
+      )
 
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
         rospy.loginfo(
             "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
-            wp_idx + 1, stk_len, wp.wp_name(), pos_err, quat_err
+            wp_idx + 1, stk_len, wp.wp_name, pos_err, quat_err
         )
         continue
 
@@ -636,7 +659,7 @@ class manipulation_manager(object): # manipulation manager
       points = len(plan.joint_trajectory.points)
       rospy.loginfo(
           "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
-          wp_idx + 1, stk_len, wp.name(), fraction, points, pos_err, quat_err
+          wp_idx + 1, stk_len, wp.wp_name, fraction, points, pos_err, quat_err
       )
 
       if fraction < CARTESIAN_FRACTION_REQUIRED:
