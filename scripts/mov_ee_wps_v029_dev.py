@@ -162,6 +162,7 @@ TRAJ_POINT_EFFORT = None # default 2.0
 # left_w0, left_w1, left_w2: max magnitude 15.0 Nm
 TRAJ_POINT_EFFORT = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0] # default 2.0
 # TRAJ_POINT_EFFORT = [50.0, 50.0, 50.0, 50.0, 15.0, 15.0, 15.0] # default 2.0 - max
+WP_MOV_JOINTANGLE_TIMEOUT = 20.0 # sec
 AVOID_COLLISIONS = False
 STATE_WAIT_TIMEOUT = 8.0  # seconds (wall time)
 STATE_MAX_AGE = 1.0       # seconds (ROS time)
@@ -173,7 +174,9 @@ LEFT_FJT_ACTION_NS = '/robot/limb/left/follow_joint_trajectory'
 FJT_SERVER_WAIT_TIMEOUT = 5.0
 FJT_EXEC_WAIT_TIMEOUT = 60.0
 MOVE_GROUP_WAIT_FOR_SERVERS = 60.0
+WP_GOAL_REACH_TIME_TOL = int(2.0) # secs
 
+WP_MOVEIT_ATTEMPT_MAX = 3
 
 
 # TESTSET_DIR = None
@@ -434,7 +437,7 @@ def execute_with_follow_joint_trajectory(client, plan):
 
   goal = FollowJointTrajectoryGoal()
   goal.trajectory = plan.joint_trajectory
-  goal.goal_time_tolerance = rospy.Duration(1.0)
+  goal.goal_time_tolerance = rospy.Duration(WP_GOAL_REACH_TIME_TOL)
 
   client.send_goal(goal)
   finished = client.wait_for_result(rospy.Duration(FJT_EXEC_WAIT_TIMEOUT)) # type: ignore
@@ -533,7 +536,7 @@ class manipulation_manager(object): # manipulation manager
 
     # moveit config and init
     print("[0321]> roscpp_argv: %s" % str())
-    pdb.set_trace()
+    # pdb.set_trace()
 
     moveit_commander.roscpp_initialize('joint_states:=%s' % JOINT_STATES_TOPIC)
     rospy.init_node(MANIPULATOR_NODE_NAME, anonymous=True)
@@ -594,28 +597,31 @@ class manipulation_manager(object): # manipulation manager
   def mov_wp_jointangles(self, wp):
     self._left_arm.set_joint_position_speed(self._joint_vel)
     self._left_arm.move_to_joint_positions(dict(zip(self._joint_names, wp.jointangles)),
-                                            timeout=20.0,
+                                            timeout=WP_MOV_JOINTANGLE_TIMEOUT,
                                             threshold=self._joint_accuracy)
 
     return #
 
-  def mov_wp_moveit(self, wp, wps_len, wp_idx):
+  def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr):
 
-
-    label = wp.name()
-    tar_pose = wp.pose()
+    pdb.set_trace()
+    wp_name = wp.wp_name
+    tar_pose = wp.pose
     cur_pose = self.group.get_current_pose().pose
     pos_err = pose_position_error(cur_pose, tar_pose)
     quat_err = pose_orientation_error_rad(cur_pose, tar_pose)
 
-    wp_attemp = 3
+    # attempt_max = WP_MOVEIT_ATTEMPT_MAX
 
-    for attempt in range(wp_attemp):
+    for attempt in range(WP_MOVEIT_ATTEMPT_MAX):
+
+      print("[0618]>%s [wp/stk: %s/%s]>%s[%s]>%s[attempt: $s/%s] %s" \
+        % (GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2)), CYAN, wp_name, RED, str(attempt), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
 
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
         rospy.loginfo(
             "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
-            wp_idx + 1, wps_len, wp.name(), pos_err, quat_err
+            wp_idx + 1, stk_len, wp.wp_name(), pos_err, quat_err
         )
         continue
 
@@ -630,19 +636,19 @@ class manipulation_manager(object): # manipulation manager
       points = len(plan.joint_trajectory.points)
       rospy.loginfo(
           "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
-          wp_idx + 1, wps_len, wp.name(), fraction, points, pos_err, quat_err
+          wp_idx + 1, stk_len, wp.name(), fraction, points, pos_err, quat_err
       )
 
       if fraction < CARTESIAN_FRACTION_REQUIRED:
         rospy.logerr(
             "Skipping execution for '%s': incomplete Cartesian plan (fraction=%.3f).",
-            label, fraction
+            wp_name, fraction
         )
         moveit_commander.roscpp_shutdown() #type:ignore
         return 2
 
       if points == 0:
-        rospy.logerr("Skipping execution for '%s': no trajectory points.", label)
+        rospy.logerr("Skipping execution for '%s': no trajectory points.", wp_name)
         moveit_commander.roscpp_shutdown() #type:ignore
         return 3
 
@@ -652,7 +658,7 @@ class manipulation_manager(object): # manipulation manager
       except TypeError:
         plan = self.group.retime_trajectory(self.group.get_current_state(), plan, WP_TCP_VEL)
       except Exception as exc:
-        rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", label, exc)
+        rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", wp_name, exc)
 
       plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
 
@@ -662,11 +668,13 @@ class manipulation_manager(object): # manipulation manager
         ok = execute_with_move_group(self.group, plan)
       self.group.stop()
       if not ok:
-        rospy.logerr("Controller execution failed at waypoint '%s'.", label)
+        rospy.logerr("Controller execution failed at waypoint '%s'.", wp_name)
         moveit_commander.roscpp_shutdown() #type:ignore
         return 4
 
-      rospy.sleep(0.2)
+      rospy.sleep(WP_SLEEP_SECS)
+
+    return # end of mov_wp_moveit()
 
 
 
@@ -897,14 +905,15 @@ class Test_Config:
     rospy.loginfo("[0262]: Moving through waypoint stack via mixed-space arm movement.")
     # move end effector through stacked waypoints
     print("\n\n")
-    for wp in stk_wps:
+    wps_len = len(stk_wps)
+    for idx, wp in enumerate(stk_wps):
       print("[1064]> %s Moving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
       if wp.wp_name in ("init_pose", "init"):
-        manipulator.mov_wp_jointangles(wp, dbgr)
+        manipulator.mov_wp_jointangles(wp)
       elif FULL_JSPACE_ENABLE:
-        manipulator.mov_wp_jointangles(wp, dbgr)
+        manipulator.mov_wp_jointangles(wp)
       else:
-        manipulator.mov_wp_moveit(wp, dbgr)
+        manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr)
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
     return
 
@@ -954,9 +963,9 @@ class Test_Config:
 
   def print_ros_rqt_cmds(self):
     # print joint angle record command and ros bag record command with proper output path and filename
-    print("ROS RQT Pose CMD: \n%s\n" %  ROS_RQT_TCP_POSE_PLOT_CMD)
-    print("ROS RQT Orientation CMD: \n%s\n" %  ROS_RQT_TCP_ORIENTATION_PLOT_CMD)
-    print("ROS RQT Joint Angles CMD: \n%s\n" %  ROS_RQT_JOINTANGLES_PLOT_CMD)
+    print("%sROS RQT Pose CMD: %s \n%s\n" %  (YELLOW, RESET, ROS_RQT_TCP_POSE_PLOT_CMD))
+    print("%sROS RQT Orientation CMD:%s \n%s\n" %  (YELLOW, RESET, ROS_RQT_TCP_ORIENTATION_PLOT_CMD))
+    print("%sROS RQT Joint Angles CMD:%s \n%s\n" %  (YELLOW, RESET, ROS_RQT_JOINTANGLES_PLOT_CMD))
     return
 
   def print_testrun_ros_cmds(self, idx):
@@ -964,8 +973,8 @@ class Test_Config:
       % (os.path.join(self.run_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(idx + 1).zfill(3))))
     rosbag_record_cmd = "rosbag record -O %s %s" \
       % (os.path.join(self.run_dir, "%s_r%s.bag" % (self.test_name, str(idx + 1).zfill(3))), ROSBAG_TOPICS)
-    print("Joint trajectory record command:\n%s\n" % traj_record_cmd)
-    print("ROS bag record command:\n%s\n" % rosbag_record_cmd)
+    print("%sJoint trajectory record command:%s\n%s\n" % (YELLOW, RESET, traj_record_cmd))
+    print("%sROS bag record command:%s\n%s\n" % (YELLOW, RESET, rosbag_record_cmd))
     print("\n\n")
     return
 
