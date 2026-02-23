@@ -302,9 +302,9 @@ class waypoint_obj:
   def __init__(self, wp_df):
     self.wp_number = wp_df["wp_number"]
     self.wp_name = wp_df["wp_name"]
-    self.tcp_xyz = wp_df["tcp_pose_x", "tcp_pose_y", "tcp_pose_z"]
-    self.tcp_xyzw = wp_df["tcp_ort_x", "tcp_ort_y", "tcp_ort_z", "tcp_ort_w"]
-    self.ja_esw02 = wp_df["left_e0", "left_e1", "left_s0", "left_s1", "left_w0", "left_w1", "left_w2"]
+    self.tcp_xyz = wp_df[["tcp_pose_x", "tcp_pose_y", "tcp_pose_z"]].tolist()
+    self.tcp_xyzw = wp_df[["tcp_ort_x", "tcp_ort_y", "tcp_ort_z", "tcp_ort_w"]].tolist()
+    self.ja_esw02 = wp_df[["left_e0", "left_e1", "left_s0", "left_s1", "left_w0", "left_w1", "left_w2"]].tolist()
     self.ja_labels = ["left_e0", "left_e1", "left_s0", "left_s1", "left_w0", "left_w1", "left_w2"]
     self.pose = self.load_pose(self.tcp_xyz, self.tcp_xyzw)
     self.jointangles = self.load_jointangles(self.ja_esw02, self.ja_labels)
@@ -865,7 +865,7 @@ class Test_Config:
     for i in range(waypoint_loop):
       for wp in wp_list:
         stacked_wps.append(wp)
-        wp_str += space+"(%s),\n" % wp.get("wp_name")
+        wp_str += space+"(%s),\n" % wp.wp_name
     stacked_wps.append(init_pose)  # add init pose at start
     wp_str += space+"(init_pose)\n"
     return stacked_wps, wp_str
@@ -898,8 +898,8 @@ class Test_Config:
     # move end effector through stacked waypoints
     print("\n\n")
     for wp in stk_wps:
-      print("[1064]> %s Moving to waypoint: %s%s%s" % (GREEN, CYAN, wp.get("wp_name"), RESET))
-      if wp.get("wp_name") in ("init_pose", "init"):
+      print("[1064]> %s Moving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
+      if wp.wp_name in ("init_pose", "init"):
         manipulator.mov_wp_jointangles(wp, dbgr)
       elif FULL_JSPACE_ENABLE:
         manipulator.mov_wp_jointangles(wp, dbgr)
@@ -915,7 +915,7 @@ class Test_Config:
     print("%s test_cfg_yaml_path: %s%s%s" % (GREEN, CYAN, self.test_cfg_yaml_path, RESET))
     print("%s testrun_loop: %s%d%s" % (GREEN, CYAN, self.testrun_loop, RESET))
     print("%s waypoint_loop: %s%d%s" % (GREEN, CYAN, self.waypoint_loop, RESET))
-    print("%s wp_list: %s%s%s" % (GREEN, CYAN, [wp.get("wp_name") for wp in self.wp_list], RESET))
+    print("%s wp_list: %s%s%s" % (GREEN, CYAN, [wp.wp_name for wp in self.wp_list], RESET))
     print("%s stk_wp.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
     print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN, stk_wp_str, RESET))
     return
