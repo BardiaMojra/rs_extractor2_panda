@@ -1,21 +1,12 @@
 #!/usr/bin/env python
-"""
-Baxter waypoint runner with DLS (MoveIt compute_ik) IK or IKBiRRT motion planning
-and repeatable playback.
-
-Usage:
-  rosrun rs_extractor2 mov_ee_wps_v029.py dir test_001
-
-Looks for config at:
-  <BASE_ROOT>/<SESSION_NAME>/<test_name>/<test_name>_config.json
-Config format matches v009 (init_pose, test_name, testrun_loop, waypoint_loop, waypoints).
-Computes IK once using MoveIt DLS (fallback to Baxter IK) or plans a MoveIt
-trajectory with the IKBiRRT planner, saves the trajectory, and replays the same
-motion for each testrun_loop without redoing planning.
-Logs to both terminal and a per-run log file in the run directory.
-"""
-
 from __future__ import print_function
+# ---------------------------------------------------------------------------
+# DESCRIPTION
+# ---------------------------------------------------------------------------
+DESCRIPTION = """
+
+"""
+
 
 import os
 import sys
@@ -33,13 +24,11 @@ import sys
 import pandas as pd
 import rospy
 import os
-import baxter_interface
-import baxter_pykdl
-try:
+# try:
   # Prefer PyKDL for rotations; fall back to baxter_pykdl's wrapper if needed.
-  from PyKDL import Rotation
-except ImportError:
-  Rotation = baxter_pykdl.Rotation
+  # from PyKDL import Rotation
+# except ImportError:
+  # Rotation = baxter_pykdl.Rotation
 import numpy as np
 import struct
 
@@ -78,11 +67,6 @@ from geometry_msgs.msg import (
 from std_msgs.msg import Header
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, Float64MultiArray, MultiArrayDimension
-from baxter_core_msgs.srv import (
-    SolvePositionIK,
-    SolvePositionIKRequest,
-)
-from baxter_core_msgs.msg import SEAJointState
 from moveit_msgs.srv import GetPositionIK, GetPositionIKRequest
 from moveit_msgs.msg import MoveItErrorCodes, RobotState
 
@@ -92,12 +76,7 @@ from std_msgs.msg import (
 )
 
 np.set_printoptions(formatter={'float': '{:.2g}'.format})
-# ---------------------------------------------------------------------------
-# DESCRIPTION
-# ---------------------------------------------------------------------------
-DESCRIPTION = """
 
-"""
 
 # ---------------------------------------------------------------------------
 # CONFIG
@@ -121,7 +100,7 @@ ROS_RQT_TCP_POSE_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_
 ROS_RQT_TCP_ORIENTATION_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/orientation"
 ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/joint_states/position"
 
-accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
+# accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 FULL_JSPACE_ENABLE = False
 DBGR_PUBLISH_RATE_HZ = 50  # Hz
 
@@ -129,10 +108,9 @@ GET_CURRENT_JOINTANGLES_ATTEMPT_MAX = 5
 CHECK_ROB_STATUS_ATTEMPT_MAX = 5
 CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS = 0.5
 
-##################################################################
-# moveit manipulation planner config
-##################################################################
 
+# ---- local test_config / enable to overwrite
+USE_LOCAL_CONFIG_SELECT = False
 QUAL_TEST_EN = False
 TEST_LEN = 3
 WAYPOINT_LOOP = 2
@@ -149,11 +127,14 @@ WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
 
 
 ## --- enable local overwrites
-USE_LOCAL_CONFIG_SELECT = False
-USE_LOCAL_WPS_LIST = False
-WPS_LIST_LOCAL = ["wp_init", "wp_c5", "wp_c3", "wp_c6", "wp_init"]
+# USE_LOCAL_WPS_LIST = False
+USE_LOCAL_WPS_LIST = True
+WPS_LIST_LOCAL = ["c5", "c3", "c6"]
 
 
+##################################################################
+# moveit manipulation planner config
+##################################################################
 TCP_STEP_RESOLUTION = .01 # m - eef_step (resolution in meters)
 JUMP_THRESHOLD = 0.0 # jump_threshold
 CARTESIAN_FRACTION_REQUIRED = 0.999
@@ -181,7 +162,7 @@ MOVE_GROUP_WAIT_FOR_SERVERS = 60.0
 WP_GOAL_REACH_TIME_TOL = int(2.0) # secs
 
 WP_MOVEIT_ATTEMPT_MAX = 3
-
+WP_MOVEIT_JOINTANGLE_TOL = .1
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -522,30 +503,10 @@ class manipulation_manager(object): # manipulation manager
   def __init__(self):
     # ------------------------------------------- General
     self._joint_vel = WP_JOINT_VEL
-    self._joint_accuracy = accuracy
+    self._joint_accuracy = WP_MOVEIT_JOINTANGLE_TOL
     self._joint_names = jointangle_labels
-
-
-
-    # ------------- Create baxter_interface limb instance
     self._arm = LIMB
-    for i in range(GET_CURRENT_JOINTANGLES_ATTEMPT_MAX):
-        try:
-            self._left_arm = baxter_interface.limb.Limb(self._arm)
-            break
-        except OSError as e:
-            rospy.logwarn("Limb init failed. Retrying... (%d/%d)", i + 1, GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
-            if i == GET_CURRENT_JOINTANGLES_ATTEMPT_MAX - 1:
-                rospy.logerr("Limb init failed after %d attempts. Exiting.", GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
-                raise e
-            rospy.sleep(1.0)
-    self._left_joint_names = self._left_arm.joint_names()
-    # --------------------------  Verify robot is enabled
-    print("Getting robot state... ")
-    self._rs = baxter_interface.RobotEnable()
-    self._init_state = self._rs.state().enabled
-    print("Enabling robot... ")
-    self._rs.enable()
+    self._init_state = False # Placeholder, original functionality removed
 
     # moveit config and init
     print("[0321]> roscpp_argv: %s" % str())
@@ -585,13 +546,7 @@ class manipulation_manager(object): # manipulation manager
     # end of init
 
   def clean_shutdown(self):
-    # print("\nExiting example...")
-    #return to normal
-    # self._reset_control_modes()
-    # self.set_neutral()
-    if not self._init_state:
-      print("Disabling robot...")
-      self._rs.disable()
+    print("\nCleaning up.")
     return True
 
   def check_rob_status(self):
@@ -608,12 +563,15 @@ class manipulation_manager(object): # manipulation manager
     return
 
   def mov_wp_jointangles(self, wp):
-    self._left_arm.set_joint_position_speed(self._joint_vel)
-    self._left_arm.move_to_joint_positions(dict(zip(self._joint_names, wp.jointangles)),
-                                            timeout=WP_MOV_JOINTANGLE_TIMEOUT,
-                                            threshold=self._joint_accuracy)
-
-    return #
+    rospy.loginfo("Moving to jointspace goal: %s" % wp.wp_name)
+    self.group.set_joint_value_target(wp.jointangles)
+    self.group.go(wait=True)
+    self.group.stop()
+    # It is always good to clear your targets after planning with poses.
+    # Note: there is no equivalent function for joint space goals
+    self.group.clear_pose_targets()
+    rospy.sleep(WP_SLEEP_SECS)
+    return
 
   def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr):
 
@@ -901,12 +859,7 @@ class Test_Config:
     wp_str += space+"(init_pose)\n"
     return stacked_wps, wp_str
 
-  def mov_to_init_pose(self, manipulator, init_pose):
-    # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
-    print("[0497]:Moving to init pose..." )
-    manipulator.mov_wp_jointangles(init_pose)
-    rospy.loginfo("[%s]:Reached init pose." % (script_name))
-    return
+
 
   # def mov_ee_stack(self, manipulator, stk_wps):
   #   # move end effector through stacked waypoints
@@ -941,14 +894,14 @@ class Test_Config:
     return
 
   def print_test_info(self, stk_wps, stk_wp_str):
-    print("\n%stest info:%s" % (BLUE, RESET))
+    print("\n%s%stest info:%s" % (BOLD, YELLOW, RESET))
     print("%s test_name: %s%s%s" % (GREEN, CYAN, self.test_name, RESET))
     print("%s test_dir: %s%s%s" % (GREEN, CYAN, self.test_dir, RESET))
     print("%s test_cfg_yaml_path: %s%s%s" % (GREEN, CYAN, self.test_cfg_yaml_path, RESET))
     print("%s testrun_loop: %s%d%s" % (GREEN, CYAN, self.testrun_loop, RESET))
     print("%s waypoint_loop: %s%d%s" % (GREEN, CYAN, self.waypoint_loop, RESET))
     print("%s wp_list: %s%s%s" % (GREEN, CYAN, [wp.wp_name for wp in self.wp_list], RESET))
-    print("%s stk_wp.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
+    print("%s wp_list.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
     print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN, stk_wp_str, RESET))
     return
 
@@ -1014,7 +967,7 @@ class Test_Config:
     manipulator = manipulation_manager()
     dbgr = debug_publisher()
     self.prompt_ready_enter_to_continue("init_pose")
-    self.mov_to_init_pose(manipulator, self.init_pose)
+    # self.mov_to_init_pose(manipulator, self.init_pose) # This is now handled by mov_wps_stack
 
     for run_idx in range(self.testrun_loop): # -------------- run test run loop
 
