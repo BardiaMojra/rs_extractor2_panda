@@ -529,24 +529,24 @@ class manipulation_manager(object): # manipulation manager
 
 
     # ----------------------------------- Create baxter_interface limb instance
-    self._arm = LIMB
-    for i in range(GET_CURRENT_JOINTANGLES_ATTEMPT_MAX):
-      try:
-        self._left_arm = baxter_interface.limb.Limb(self._arm)
-        break
-      except OSError as e:
-        rospy.logwarn("Limb init failed. Retrying... (%d/%d)", i + 1, GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
-        if i == GET_CURRENT_JOINTANGLES_ATTEMPT_MAX - 1:
-          rospy.logerr("Limb init failed after %d attempts. Exiting.", GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
-          raise e
-        rospy.sleep(1.0)
-    self._left_joint_names = self._left_arm.joint_names()
-    # --------------------------  Verify robot is enabled
-    print("Getting robot state... ")
-    self._rs = baxter_interface.RobotEnable()
-    self._init_state = self._rs.state().enabled
-    print("Enabling robot... ")
-    self._rs.enable()
+    # self._arm = LIMB
+    # for i in range(GET_CURRENT_JOINTANGLES_ATTEMPT_MAX):
+    #   try:
+    #     self._left_arm = baxter_interface.limb.Limb(self._arm)
+    #     break
+    #   except OSError as e:
+    #     rospy.logwarn("Limb init failed. Retrying... (%d/%d)", i + 1, GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
+    #     if i == GET_CURRENT_JOINTANGLES_ATTEMPT_MAX - 1:
+    #       rospy.logerr("Limb init failed after %d attempts. Exiting.", GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
+    #       raise e
+    #     rospy.sleep(1.0)
+    # self._left_joint_names = self._left_arm.joint_names()
+    # # --------------------------  Verify robot is enabled
+    # print("Getting robot state... ")
+    # self._rs = baxter_interface.RobotEnable()
+    # self._init_state = self._rs.state().enabled
+    # print("Enabling robot... ")
+    # self._rs.enable()
 
 
 
@@ -625,9 +625,6 @@ class manipulation_manager(object): # manipulation manager
     self.mov_wp_moveit(wp, 0, 0, None)
 
     return #
-
-    rospy.sleep(WP_SLEEP_SECS)
-    return
 
   def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr):
 

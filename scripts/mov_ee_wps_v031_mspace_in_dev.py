@@ -750,7 +750,8 @@ class manipulation_manager(object): # manipulation manager
 
     # script call
 
-    self.mov_wp_jointangles_moveit(wp, wps_len, idx, dbgr)
+    # self.mov_wp_jointangles_moveit(wp, wps_len, idx, dbgr)
+    self.mov_wp_moveit(wp, wps_len, idx, dbgr)
 
 
     return #
