@@ -628,7 +628,7 @@ class manipulation_manager(object): # manipulation manager
 
     # script call
 
-    self.mov_wp_jointangles_script_call(wp, 0, 0, None)
+    self.mov_wp_jointangles_script_call(wp)
 
 
     ja = wp.jointangles
@@ -638,7 +638,7 @@ class manipulation_manager(object): # manipulation manager
     rospy.sleep(WP_SLEEP_SECS)
     return
 
-  def mov_wp_jointangles_script_call(self, wp, stk_len, wp_idx, dbgr):
+  def mov_wp_jointangles_script_call(self, wp):
 
     MOV_WP_JA_SCRIPT = "mov_wp_jointangles.py"
     script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), MOV_WP_JA_SCRIPT)
