@@ -30,7 +30,7 @@ def move_baxter_named(target_dict):
     """
     Moves Baxter's left arm using a dictionary of joint names and angles.
     """
-    rospy.init_node('baxter_named_joint_setter', anonymous=True)
+    rospy.init_node('baxter_named_joint_setter', anonymous=False)
 
     # 1. Check and Enable Robot
     rs = baxter_interface.RobotEnable(CHECK_VERSION)

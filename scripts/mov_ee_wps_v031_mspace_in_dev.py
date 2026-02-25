@@ -70,8 +70,8 @@ from geometry_msgs.msg import (
 from std_msgs.msg import Header
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, Float64MultiArray, MultiArrayDimension
-from moveit_msgs.srv import GetPositionIK, GetPositionIKRequest
-from moveit_msgs.msg import MoveItErrorCodes, RobotState
+from moveit_msgs.srv import GetPositionIK, GetPositionIKRequest, GetStateValidity, GetStateValidityRequest
+from moveit_msgs.msg import MoveItErrorCodes, RobotState, Constraints
 
 
 from std_msgs.msg import (
@@ -106,6 +106,7 @@ ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/joint_states/pos
 # accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 USE_MOVEGROUP_JOINTANGLE_TARGET_ENABLE = False
 FULL_JSPACE_ENABLE = False
+USE_JA_SCRIPT_FALLBACK_ON_PLAN_FAIL = False
 
 DBGR_PUBLISH_RATE_HZ = 50  # Hz
 
@@ -115,20 +116,19 @@ CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS = 0.5
 
 
 # ---- local test_config / enable to overwrite
-USE_LOCAL_CONFIG_SELECT = False
+USE_LOCAL_CONFIG_SELECT = True
 QUAL_TEST_EN = False
 TEST_LEN = 3
 WAYPOINT_LOOP = 2
-TESTRUN_LOOP = 1
+TESTRUN_LOOP = 3
 WP_JOINT_VEL = .3 # rad/s
 WP_TCP_VEL = 1.0 # m/s
 WP_TCP_ACCEL = 0.10 # m/s^2
 WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.01 # q
-USE_LOCAL_CONFIG_SELECT = False
 # USE_TEST_CONFIG_WP_SETTINGS_ENABLED = True
-TESTRUN_SLEEP_SECS = 2.0 # seconds
-WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
+TESTRUN_SLEEP_SECS = 1.0 # seconds
+WP_SLEEP_SECS  = 0.5 # seconds   self.waypoint_sleep_secs
 
 
 ## --- enable local overwrites
@@ -205,6 +205,17 @@ jointangle_labels = [
     'left_w1',
     'left_w2'
 ]
+
+# Baxter left arm joint limits (rad)
+JOINT_LIMITS = {
+    'left_s0': (-1.701, 1.701),
+    'left_s1': (-2.147, 1.047),
+    'left_e0': (-3.054, 3.054),
+    'left_e1': (-0.050, 2.618),
+    'left_w0': (-3.059, 3.059),
+    'left_w1': (-1.570, 2.094),
+    'left_w2': (-3.059, 3.059),
+}
 
 BLACK   = "\033[30m"
 RED     = "\033[31m"
@@ -524,6 +535,7 @@ class manipulation_manager(object): # manipulation manager
     self._joint_names = jointangle_labels
     self._arm = LIMB
     self._init_state = False # Placeholder, original functionality removed
+    self._shutdown_done = False
 
 
 
@@ -576,10 +588,26 @@ class manipulation_manager(object): # manipulation manager
     self.group.allow_replanning(True)
     self.group.set_planning_time(MOVE_GROUP_PLANNING_TIME)
     self.group.set_num_planning_attempts(MOVE_GROUP_PLANNING_ATTEMPTS)
+    try:
+      self.group.set_planner_id("RRTConnectkConfigDefault")
+      rospy.loginfo("MoveGroup planner_id set to RRTConnectkConfigDefault")
+    except Exception as exc:
+      rospy.logwarn("Unable to set planner_id to RRTConnectkConfigDefault: %s", exc)
+    self.group.set_goal_joint_tolerance(WP_MOVEIT_JOINTANGLE_TOL)
     self.group.set_goal_position_tolerance(WP_POSE_TOL)
     self.group.set_goal_orientation_tolerance(WP_QUAT_TOL)
     self.group.set_max_velocity_scaling_factor(WP_TCP_VEL)
     self.group.set_max_acceleration_scaling_factor(WP_TCP_ACCEL)
+    self.active_joints = list(self.group.get_active_joints())
+    rospy.loginfo("MoveGroup active joints (%d): %s", len(self.active_joints), self.active_joints)
+    self._state_validity_srv = None
+    self._state_validity_srv_name = '/check_state_validity'
+    try:
+      rospy.wait_for_service(self._state_validity_srv_name, timeout=2.0)
+      self._state_validity_srv = rospy.ServiceProxy(self._state_validity_srv_name, GetStateValidity)
+      rospy.loginfo("Connected to MoveIt state validity service: %s", self._state_validity_srv_name)
+    except Exception as exc:
+      rospy.logwarn("State validity service %s not available: %s", self._state_validity_srv_name, exc)
     if TRAJ_POINT_EFFORT is None:
       rospy.loginfo("Trajectory effort override: disabled (planner/controller default).")
     else:
@@ -590,7 +618,57 @@ class manipulation_manager(object): # manipulation manager
     # end of init
 
   def clean_shutdown(self):
+    if self._shutdown_done:
+      return True
+    self._shutdown_done = True
+
     print("\nCleaning up.")
+    # Best-effort teardown to avoid actionlib/rospy thread races during process exit.
+    try:
+      if getattr(self, 'traj_client', None) is not None:
+        try:
+          self.traj_client.cancel_all_goals()
+        except Exception as exc:
+          rospy.logdebug("cancel_all_goals failed during cleanup: %s", exc)
+
+        action_client = getattr(self.traj_client, 'action_client', None)
+        if action_client is not None:
+          for attr_name in (
+              'sub_status', 'sub_result', 'sub_feedback',
+              'status_sub', 'result_sub', 'feedback_sub',
+              'pub_goal', 'pub_cancel', 'goal_pub', 'cancel_pub',
+          ):
+            handle = getattr(action_client, attr_name, None)
+            if handle is not None and hasattr(handle, 'unregister'):
+              try:
+                handle.unregister()
+              except Exception as exc:
+                rospy.logdebug("Failed to unregister %s: %s", attr_name, exc)
+    except Exception as exc:
+      rospy.logdebug("Action client cleanup failed: %s", exc)
+
+    try:
+      if getattr(self, 'group', None) is not None:
+        try:
+          self.group.stop()
+        except Exception:
+          pass
+        try:
+          self.group.clear_pose_targets()
+        except Exception:
+          pass
+    except Exception as exc:
+      rospy.logdebug("MoveGroup cleanup failed: %s", exc)
+
+    try:
+      moveit_commander.roscpp_shutdown()
+    except Exception as exc:
+      rospy.logdebug("moveit_commander.roscpp_shutdown() failed: %s", exc)
+
+    try:
+      rospy.sleep(0.1)
+    except Exception:
+      pass
     return True
 
   def check_rob_status(self):
@@ -606,7 +684,51 @@ class manipulation_manager(object): # manipulation manager
     rospy.loginfo("Current robot state is fresh (joints=%d, age=%.3fs).", state_joint_count, state_age)
     return
 
-  def mov_wp_jointangles(self, wp):
+  def _build_robot_state_from_joint_map(self, joint_map):
+    state = RobotState()
+    state.joint_state.header = Header(stamp=rospy.Time.now())
+    state.joint_state.name = list(joint_map.keys())
+    state.joint_state.position = [float(joint_map[name]) for name in state.joint_state.name]
+    state.joint_state.velocity = []
+    state.joint_state.effort = []
+    state.is_diff = False
+    return state
+
+  def _log_state_validity(self, label, joint_map):
+    if self._state_validity_srv is None:
+      return None
+
+    req = GetStateValidityRequest()
+    req.group_name = MOVE_GROUP_NAME
+    req.robot_state = self._build_robot_state_from_joint_map(joint_map)
+    req.constraints = Constraints()
+
+    try:
+      resp = self._state_validity_srv(req)
+    except Exception as exc:
+      rospy.logwarn("State validity service call failed for %s: %s", label, exc)
+      return None
+
+    if resp.valid:
+      rospy.loginfo("[state-validity:%s] valid", label)
+      return True
+
+    collision_pairs = []
+    for c in list(resp.contacts)[:8]:
+      pair = "%s<->%s" % (c.contact_body_1, c.contact_body_2)
+      if pair not in collision_pairs:
+        collision_pairs.append(pair)
+
+    failed_constraints = [r.constraint_name for r in resp.constraint_result if not r.result]
+    rospy.logwarn(
+        "[state-validity:%s] INVALID collisions=%s failed_constraints=%s",
+        label,
+        collision_pairs if collision_pairs else "none reported",
+        failed_constraints if failed_constraints else "none reported"
+    )
+    return False
+
+  def mov_wp_jointangles(self, wp, wps_len, idx, dbgr):
     rospy.loginfo("Moving to jointspace goal: %s" % wp.wp_name)
 
     # if USE_MOVEGROUP_JOINTANGLE_TARGET_ENABLE:
@@ -628,17 +750,146 @@ class manipulation_manager(object): # manipulation manager
 
     # script call
 
-    self.mov_wp_jointangles_script_call(wp)
+    self.mov_wp_jointangles_moveit(wp, wps_len, idx, dbgr)
 
-
-    ja = wp.jointangles
 
     return #
 
+
+  def mov_wp_jointangles_moveit(self, wp, wps_len, idx, dbgr):
+    for i in range(CHECK_ROB_STATUS_ATTEMPT_MAX):
+      if self.check_rob_status() is None:
+        break
+      rospy.logwarn("check_rob_status failed before joint move. Retrying... (%d/%d)", i + 1, CHECK_ROB_STATUS_ATTEMPT_MAX)
+      if i == CHECK_ROB_STATUS_ATTEMPT_MAX - 1:
+        rospy.logerr("Aborting mov_wp_jointangles_moveit due to bad robot state after %d attempts.", CHECK_ROB_STATUS_ATTEMPT_MAX)
+        return
+      rospy.sleep(CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS)
+
+    # Build a named joint target. This avoids accidental order mismatch with MoveIt active joints.
+    target_by_name = {}
+    if hasattr(wp, 'ja_labels') and hasattr(wp, 'ja_esw02'):
+      try:
+        target_by_name = dict((str(name), float(val)) for name, val in zip(wp.ja_labels, wp.ja_esw02))
+      except Exception:
+        target_by_name = {}
+    if not target_by_name:
+      target_by_name = dict((name, float(val)) for name, val in zip(jointangle_labels, wp.jointangles))
+
+    active_joints = list(getattr(self, 'active_joints', []))
+    if not active_joints:
+      active_joints = list(self.group.get_active_joints())
+      self.active_joints = list(active_joints)
+
+    missing = [name for name in active_joints if name not in target_by_name]
+    if missing:
+      rospy.logerr("Waypoint '%s' is missing target values for joints: %s", wp.wp_name, missing)
+      return
+
+    joint_goal = dict((name, target_by_name[name]) for name in active_joints)
+
+    for name, goal in joint_goal.items():
+      limits = JOINT_LIMITS.get(name)
+      if limits is None:
+        continue
+      if goal < limits[0] or goal > limits[1]:
+        rospy.logerr(
+            "Waypoint '%s' has out-of-bounds target %s=%.4f (limits [%.4f, %.4f]).",
+            wp.wp_name, name, goal, limits[0], limits[1]
+        )
+        return
+
+    ordered_goal = [joint_goal[name] for name in active_joints]
+    rospy.loginfo("Joint goal '%s' active_joints=%s", wp.wp_name, active_joints)
+    rospy.loginfo("Joint goal '%s' target=%s", wp.wp_name, np.round(ordered_goal, 4).tolist())
+    self._log_state_validity("%s:goal" % wp.wp_name, joint_goal)
+
+    MOV_WP_JA_ATTEMPT_MAX = 3
+    for i in range(MOV_WP_JA_ATTEMPT_MAX):
+      cur_names = list(self.group.get_active_joints())
+      cur_vals = self.group.get_current_joint_values()
+      cur_by_name = dict(zip(cur_names, cur_vals))
+      cur_joint_map = dict((name, cur_by_name[name]) for name in active_joints if name in cur_by_name)
+      self._log_state_validity("%s:start_attempt_%d" % (wp.wp_name, i + 1), cur_joint_map)
+
+      err = []
+      for name in active_joints:
+        if name in cur_by_name:
+          err.append(abs(cur_by_name[name] - joint_goal[name]))
+        else:
+          err.append(float('inf'))
+      max_err = max(err) if err else float("inf")
+
+      if max_err <= self._joint_accuracy:
+        print("[ja]>%s[wp=%s]>%s[reached err=%s max=%.4f tol=%.4f]%s" % (
+            GREEN, wp.wp_name, YELLOW, str(np.round(err, 4).tolist()), max_err, self._joint_accuracy, RESET))
+        return
+
+      print("[ja]>%s[wp=%s attempt=%d/%d]>%s[err=%s max=%.4f tol=%.4f]%s" % (
+          GREEN, wp.wp_name, i + 1, MOV_WP_JA_ATTEMPT_MAX, RED, str(np.round(err, 4).tolist()), max_err, self._joint_accuracy, RESET))
+
+      try:
+        self.group.clear_pose_targets()
+        self.group.clear_path_constraints()
+      except Exception as exc:
+        rospy.logwarn("Failed to clear previous constraints/targets for '%s': %s", wp.wp_name, exc)
+
+      try:
+        self.group.set_start_state_to_current_state()
+      except Exception as exc:
+        rospy.logwarn("set_start_state_to_current_state failed for '%s': %s", wp.wp_name, exc)
+
+      points = 0
+      success = False
+      try:
+        self.group.set_joint_value_target(joint_goal)
+        plan = self.group.plan()
+        points = len(plan.joint_trajectory.points)
+        rospy.loginfo("Joint plan '%s' attempt %d/%d: points=%d", wp.wp_name, i + 1, MOV_WP_JA_ATTEMPT_MAX, points)
+
+        if points > 0:
+          plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+          if self.use_fjt:
+            success = execute_with_follow_joint_trajectory(self.traj_client, plan)
+          else:
+            success = execute_with_move_group(self.group, plan)
+        else:
+          success = False
+      except Exception as exc:
+        rospy.logwarn("Joint planning/execution raised for '%s' attempt %d/%d: %s", wp.wp_name, i + 1, MOV_WP_JA_ATTEMPT_MAX, exc)
+      finally:
+        self.group.stop()
+        self.group.clear_pose_targets()
+        try:
+          self.group.clear_path_constraints()
+        except Exception:
+          pass
+
+      if success:
+        rospy.sleep(WP_SLEEP_SECS)
+        continue
+
+      rospy.logwarn(
+          "Joint MoveIt failed for waypoint '%s' attempt %d/%d (plan points=%d).",
+          wp.wp_name, i + 1, MOV_WP_JA_ATTEMPT_MAX, points
+      )
+
+    cur_names = list(self.group.get_active_joints())
+    cur_vals = self.group.get_current_joint_values()
+    cur_by_name = dict(zip(cur_names, cur_vals))
+    final_err = [abs(cur_by_name.get(name, 0.0) - joint_goal[name]) if name in cur_by_name else float('inf')
+                 for name in active_joints]
+    rospy.logerr(
+        "Failed to reach joint goal '%s' after %d attempts. final_err=%s target=%s active_joints=%s",
+        wp.wp_name, MOV_WP_JA_ATTEMPT_MAX, np.round(final_err, 4).tolist(), np.round(ordered_goal, 4).tolist(), active_joints
+    )
+    if USE_JA_SCRIPT_FALLBACK_ON_PLAN_FAIL:
+      rospy.logwarn("Fallback enabled: trying direct Baxter joint command for '%s'.", wp.wp_name)
+      self.mov_wp_jointangles_script_call(wp, wps_len, idx, dbgr)
     rospy.sleep(WP_SLEEP_SECS)
     return
 
-  def mov_wp_jointangles_script_call(self, wp):
+  def mov_wp_jointangles_script_call(self, wp, wps_len, idx, dbgr):
 
     MOV_WP_JA_SCRIPT = "mov_wp_jointangles.py"
     script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), MOV_WP_JA_SCRIPT)
@@ -666,6 +917,7 @@ class manipulation_manager(object): # manipulation manager
           GREEN, wp.wp_name, i + 1, MOV_WP_JA_ATTEMPT_MAX, RED, str(np.round(err, 4).tolist()), max_err, self._joint_accuracy, RESET))
       os.system(cmd)
 
+    rospy.sleep(WP_SLEEP_SECS)
     return
 
 
@@ -740,7 +992,8 @@ class manipulation_manager(object): # manipulation manager
         rospy.logerr("Controller execution failed at waypoint '%s'.", wp_name)
         moveit_commander.roscpp_shutdown() #type:ignore
         return 4
-
+      self.group.clear_pose_targets()
+      self.group.stop()
       rospy.sleep(WP_SLEEP_SECS)
 
     return # end of mov_wp_moveit()
@@ -880,56 +1133,12 @@ class Test_Config:
         continue
       try:
         wps[name] = waypoint_obj(row)
-        # wps[name] = {
-        #     "wp_number": int(row["wp_number"]),
-        #     "wp_name": name,
-        #     "tcp_xyz": [
-        #         float(row["tcp_pose_x"]),
-        #         float(row["tcp_pose_y"]),
-        #         float(row["tcp_pose_z"]),
-        #     ],
-        #     "tcp_xyzw": [
-        #         float(row["tcp_ort_x"]),
-        #         float(row["tcp_ort_y"]),
-        #         float(row["tcp_ort_z"]),
-        #         float(row["tcp_ort_w"]),
-        #     ],
-        #     # "joint_angles": [
-        #     #     float(row["left_e0"]),
-        #     #     float(row["left_e1"]),
-        #     #     float(row["left_s0"]),
-        #     #     float(row["left_s1"]),
-        #     #     float(row["left_w0"]),
-        #     #     float(row["left_w1"]),
-        #     #     float(row["left_w2"]),
-        #     # ],
-        #     "joint_angles": [
-        #         float(row["left_s0"]),
-        #         float(row["left_s1"]),
-        #         float(row["left_e0"]),
-        #         float(row["left_e1"]),
-        #         float(row["left_w0"]),
-        #         float(row["left_w1"]),
-        #         float(row["left_w2"]),
-        #     ],
-        # }
       except Exception as exc:
         sys.stderr.write("Invalid waypoint entry for %s: %s\n" % (name, exc))
         sys.exit(1)
     return wps
 
 
-  # def _extract_xyz(self, wp_entry):
-  #   """Return np.array([x,y,z]) from a waypoint dict/list/array."""
-  #   if isinstance(wp_entry, dict):
-  #     if 'tcp_xyz' in wp_entry:
-  #       return np.asarray(wp_entry['tcp_xyz'], dtype=float)
-  #     if 'xyz' in wp_entry:
-  #       return np.asarray(wp_entry['xyz'], dtype=float)
-  #   arr = np.asarray(wp_entry, dtype=float).ravel()
-  #   if arr.size < 3:
-  #     raise ValueError("Waypoint entry must contain at least 3 values for xyz: %r" % (wp_entry,))
-  #   return arr[:3]
 
   def build_wp_stack_ls(self, wp_list, init_pose, waypoint_loop):
     # pdb.set_trace()
@@ -951,25 +1160,9 @@ class Test_Config:
     # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
     print("[0497]:Moving to init pose..." )
 
-    manipulator.mov_wp_jointangles(init_pose)
+    manipulator.mov_wp_jointangles(init_pose, 0, 0, None)
     rospy.loginfo("[%s]:Reached init pose." % (script_name))
     return
-
-  # def mov_ee_stack(self, manipulator, stk_wps):
-  #   # move end effector through stacked waypoints
-  #   rospy.loginfo("[%s]:Moving end effector through stacked waypoints..." % (script_name))
-  #   rospy.loginfo("[0526]:Moving end effector through stacked waypoints...")
-  #   for wp in stk_wps:
-  #     wp_ja = wp.get("joint_angles")
-  #     manipulator._left_arm.set_joint_position_speed(mov_speed)
-  #     ja_robot = reorder_joint_angles(wp_ja,
-  #                                     wp.get("jointangle_labels", jointangle_labels),
-  #                                     manipulator._joint_names)
-  #     manipulator._left_arm.move_to_joint_positions(dict(zip(manipulator._joint_names, ja_robot)),
-  #                                           timeout=20.0,
-  #                                           threshold=accuracy)
-  #   rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
-  #   return
 
   def mov_wps_stack(self, manipulator, stk_wps, dbgr):
     rospy.loginfo("[0262]: Moving through waypoint stack via mixed-space arm movement.")
@@ -979,9 +1172,9 @@ class Test_Config:
     for idx, wp in enumerate(stk_wps):
       print("[1064]> %sMoving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
       if wp.wp_name in ("init_pose", "init"):
-        manipulator.mov_wp_jointangles(wp)
+        manipulator.mov_wp_jointangles(wp, wps_len, idx, dbgr)
       elif FULL_JSPACE_ENABLE:
-        manipulator.mov_wp_jointangles(wp)
+        manipulator.mov_wp_jointangles(wp, wps_len, idx, dbgr)
       else:
         manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr)
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
@@ -1029,8 +1222,6 @@ class Test_Config:
       sys.exit(0)
     return
 
-
-
   def print_ros_rqt_cmds(self):
     # print joint angle record command and ros bag record command with proper output path and filename
     print("%sROS RQT Pose CMD: %s \n%s\n" %  (YELLOW, RESET, ROS_RQT_TCP_POSE_PLOT_CMD))
@@ -1060,36 +1251,44 @@ class Test_Config:
     self.print_test_info(stk_wps, stk_wp_str)
 
     manipulator = manipulation_manager()
-    dbgr = debug_publisher()
-    self.prompt_ready_enter_to_continue("init_pose")
-    self.mov_to_init_pose(manipulator, self.init_pose)
-
-    for run_idx in range(self.testrun_loop): # -------------- run test run loop
-
-      print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
-                        GREEN, YELLOW, run_idx + 1, self.testrun_loop, GREEN, RESET))
-      self.run_dir = os.path.join(self.test_dir, "r%s" % str(run_idx + 1).zfill(3))
-      ensure_directory(self.run_dir)
-
-      testrun_tag = "%s_r%s" % (self.test_name, str(run_idx + 1).zfill(3))
-      self.prompt_ready_enter_to_continue(testrun_tag)
-      self.print_ros_rqt_cmds()
-      self.print_testrun_ros_cmds(run_idx)
-      self.prompt_ready_enter_to_continue("start test run")
-      self.mov_wps_stack(manipulator, stk_wps, dbgr) # ----------- mov wps stck
-
-      print("%s=== Completed test run loop #%d/%d ===\n%s" % (
-                                  GREEN, run_idx + 1, self.testrun_loop, RESET))
-      rospy.sleep(self.testrun_sleep_secs)
-
-    print("=== Completed all %d test run loops ===" % self.testrun_loop)
-    print("Test completed: %s" % self.test_name)
-    print("Test complete. Exiting...")
-    # pdb.set_trace()
-    # manipulator.clean_shutdown()
     rospy.on_shutdown(manipulator.clean_shutdown)
-    rospy.loginfo("End of test: %s" % self.test_name)
-    rospy.loginfo("[%s]:Shutting down node." % (script_name))
+    dbgr = debug_publisher()
+    try:
+      self.prompt_ready_enter_to_continue("init_pose")
+      self.mov_to_init_pose(manipulator, self.init_pose)
+      print("[nbug:1065]> self.testrun_loop: %s" % self.testrun_loop)
+      for run_idx in range(self.testrun_loop): # -------------- run test run loop
+
+        print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
+                          GREEN, YELLOW, run_idx + 1, self.testrun_loop, GREEN, RESET))
+        self.run_dir = os.path.join(self.test_dir, "r%s" % str(run_idx + 1).zfill(3))
+        ensure_directory(self.run_dir)
+
+        testrun_tag = "%s_r%s" % (self.test_name, str(run_idx + 1).zfill(3))
+        self.prompt_ready_enter_to_continue(testrun_tag)
+        self.print_ros_rqt_cmds()
+        self.print_testrun_ros_cmds(run_idx)
+        self.prompt_ready_enter_to_continue("start test run")
+        self.mov_wps_stack(manipulator, stk_wps, dbgr) # ----------- mov wps stck
+
+        print("%s=== Completed test run loop #%d/%d ===\n%s" % (
+                                    GREEN, run_idx + 1, self.testrun_loop, RESET))
+        rospy.sleep(self.testrun_sleep_secs)
+
+      print("=== Completed all %d test run loops ===" % self.testrun_loop)
+      print("Test completed: %s" % self.test_name)
+      print("Test complete. Exiting...")
+      rospy.loginfo("End of test: %s" % self.test_name)
+      rospy.loginfo("[%s]:Shutting down node." % (script_name))
+    finally:
+      manipulator.clean_shutdown()
+
+    if not rospy.is_shutdown():
+      rospy.signal_shutdown("End of test: %s" % self.test_name)
+      try:
+        rospy.sleep(0.2)
+      except Exception:
+        pass
     return
 
   def write_log(self):
