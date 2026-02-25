@@ -529,24 +529,24 @@ class manipulation_manager(object): # manipulation manager
 
 
     # ----------------------------------- Create baxter_interface limb instance
-    self._arm = LIMB
-    for i in range(GET_CURRENT_JOINTANGLES_ATTEMPT_MAX):
-      try:
-        self._left_arm = baxter_interface.limb.Limb(self._arm)
-        break
-      except OSError as e:
-        rospy.logwarn("Limb init failed. Retrying... (%d/%d)", i + 1, GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
-        if i == GET_CURRENT_JOINTANGLES_ATTEMPT_MAX - 1:
-          rospy.logerr("Limb init failed after %d attempts. Exiting.", GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
-          raise e
-        rospy.sleep(1.0)
-    self._left_joint_names = self._left_arm.joint_names()
-    # --------------------------  Verify robot is enabled
-    print("Getting robot state... ")
-    self._rs = baxter_interface.RobotEnable()
-    self._init_state = self._rs.state().enabled
-    print("Enabling robot... ")
-    self._rs.enable()
+    # self._arm = LIMB
+    # for i in range(GET_CURRENT_JOINTANGLES_ATTEMPT_MAX):
+    #   try:
+    #     self._left_arm = baxter_interface.limb.Limb(self._arm)
+    #     break
+    #   except OSError as e:
+    #     rospy.logwarn("Limb init failed. Retrying... (%d/%d)", i + 1, GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
+    #     if i == GET_CURRENT_JOINTANGLES_ATTEMPT_MAX - 1:
+    #       rospy.logerr("Limb init failed after %d attempts. Exiting.", GET_CURRENT_JOINTANGLES_ATTEMPT_MAX)
+    #       raise e
+    #     rospy.sleep(1.0)
+    # self._left_joint_names = self._left_arm.joint_names()
+    # # --------------------------  Verify robot is enabled
+    # print("Getting robot state... ")
+    # self._rs = baxter_interface.RobotEnable()
+    # self._init_state = self._rs.state().enabled
+    # print("Enabling robot... ")
+    # self._rs.enable()
 
 
 
@@ -622,12 +622,52 @@ class manipulation_manager(object): # manipulation manager
     #                                         timeout=WP_MOV_JOINTANGLE_TIMEOUT,
     #                                         threshold=self._joint_accuracy)
 
-    self.mov_wp_moveit(wp, 0, 0, None)
+
+    # moveit
+    # self.mov_wp_moveit(wp, 0, 0, None)
+
+    # script call
+
+    self.mov_wp_jointangles_script_call(wp, 0, 0, None)
+
+
+    ja = wp.jointangles
 
     return #
 
     rospy.sleep(WP_SLEEP_SECS)
     return
+
+  def mov_wp_jointangles_script_call(self, wp, stk_len, wp_idx, dbgr):
+
+    MOV_WP_JA_SCRIPT = "mov_wp_jointangles.py"
+    script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), MOV_WP_JA_SCRIPT)
+    cmd = "python " + script_path + \
+          ' --s0 ' +str(wp.jointangles[0]) + \
+          ' --s1 ' +str(wp.jointangles[1]) + \
+          ' --e0 ' +str(wp.jointangles[2]) + \
+          ' --e1 ' +str(wp.jointangles[3]) + \
+          ' --w0 ' +str(wp.jointangles[4]) + \
+          ' --w1 ' +str(wp.jointangles[5]) + \
+          ' --w2 ' +str(wp.jointangles[6])
+
+    MOV_WP_JA_ATTEMPT_MAX = 3
+    for i in range(MOV_WP_JA_ATTEMPT_MAX):
+      cur_ja = self.group.get_current_joint_values()
+      err = [abs(cur - tar) for cur, tar in zip(cur_ja, wp.jointangles)]
+      max_err = max(err) if err else float("inf")
+
+      if max_err <= self._joint_accuracy:
+        print("[ja]>%s[wp=%s]>%s[reached err=%s max=%.4f tol=%.4f]%s" % (
+            GREEN, wp.wp_name, YELLOW, str(np.round(err, 4).tolist()), max_err, self._joint_accuracy, RESET))
+        return
+
+      print("[ja]>%s[wp=%s attempt=%d/%d]>%s[err=%s max=%.4f tol=%.4f]%s" % (
+          GREEN, wp.wp_name, i + 1, MOV_WP_JA_ATTEMPT_MAX, RED, str(np.round(err, 4).tolist()), max_err, self._joint_accuracy, RESET))
+      os.system(cmd)
+
+    return
+
 
   def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr):
 
@@ -643,30 +683,15 @@ class manipulation_manager(object): # manipulation manager
     # pdb.set_trace()
     wp_name = wp.wp_name
     tar_pose = wp.pose
-    cur_pose = self.group.get_current_pose().pose
-    pos_err = pose_position_error(cur_pose, tar_pose)
-    quat_err = pose_orientation_error_rad(cur_pose, tar_pose)
-
-    # attempt_max = WP_MOVEIT_ATTEMPT_MAX
 
     for at in range(WP_MOVEIT_ATTEMPT_MAX):
-
-      # print("[0618]> %s[wp/stk:%s/%s]>%s[%s]>%s[attempt:%s/%s]%s" % (
-      #     GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, RED, str(attempt+1), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
-      # )
-
-
-      # print("[0629]>%sORANGE%sPURPLE%sJADE%sMAGENTA%s" % (ORANGE, PURPLE, JADE, MAGENTA, RESET))
-
+      cur_pose = self.group.get_current_pose().pose
+      pos_err = pose_position_error(cur_pose, tar_pose)
+      quat_err = pose_orientation_error_rad(cur_pose, tar_pose)
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
         print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4frad)]%s" % (
           GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
-      # if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-      #   rospy.loginfo(
-      #       "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
-      #       wp_idx + 1, stk_len, wp.wp_name, pos_err, quat_err
-      #   )
-        continue
+        break
 
       self.group.set_start_state_to_current_state()
       plan, fraction = self.group.compute_cartesian_path(
@@ -677,16 +702,9 @@ class manipulation_manager(object): # manipulation manager
       )
 
       points = len(plan.joint_trajectory.points)
-      # rospy.loginfo(
-      #     "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
-      #     wp_idx + 1, stk_len, wp.wp_name, fraction, points, pos_err, quat_err
-      # )
 
       print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4frad]%s" % (
           GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, fraction, points, pos_err, quat_err, RESET))
-
-
-
 
       if fraction < CARTESIAN_FRACTION_REQUIRED:
         rospy.logerr(
@@ -709,6 +727,7 @@ class manipulation_manager(object): # manipulation manager
         plan = self.group.retime_trajectory(self.group.get_current_state(), plan, WP_TCP_VEL)
       except Exception as exc:
         rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", wp_name, exc)
+        print(RED+"[0651]>Retime failed for '%s': %s. Executing unretimed plan."+RESET, wp_name, exc)
 
       plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
 
@@ -931,6 +950,7 @@ class Test_Config:
   def mov_to_init_pose(self, manipulator, init_pose):
     # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
     print("[0497]:Moving to init pose..." )
+
     manipulator.mov_wp_jointangles(init_pose)
     rospy.loginfo("[%s]:Reached init pose." % (script_name))
     return
