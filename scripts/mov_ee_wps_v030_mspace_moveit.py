@@ -129,7 +129,14 @@ WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
 ## --- enable local overwrites
 # USE_LOCAL_WPS_LIST = False
 USE_LOCAL_WPS_LIST = True
-WPS_LIST_LOCAL = ["c5", "c3", "c6"]
+WPS_LIST_LOCAL = [ \
+"l2",
+"l3",
+"l5",
+"l6",
+"l8",
+"l9"]
+
 
 
 ##################################################################
@@ -142,6 +149,7 @@ CARTESIAN_FRACTION_REQUIRED = 0.999
 MANIPULATOR_NODE_NAME = 'baxter_manipulator_left'
 MOVE_GROUP_NAME = 'left_arm'
 TRAJ_POINT_EFFORT = None # default 2.0
+TRAJ_POINT_EFFORT = 2.0 # default 2.0
 # [e0, e1, e2, e3, e4, e5, e6] # default 2.0
 # left_s0, left_s1, left_e0, left_e1: max magnitude 50.0 Nm
 # left_w0, left_w1, left_w2: max magnitude 15.0 Nm
@@ -162,7 +170,7 @@ MOVE_GROUP_WAIT_FOR_SERVERS = 60.0
 WP_GOAL_REACH_TIME_TOL = int(2.0) # secs
 
 WP_MOVEIT_ATTEMPT_MAX = 3
-WP_MOVEIT_JOINTANGLE_TOL = .1
+WP_MOVEIT_JOINTANGLE_TOL = .01
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -203,6 +211,10 @@ CYAN    = "\033[36m"
 WHITE   = "\033[37m"
 RESET   = "\033[0m"
 BOLD    = "\033[1m"
+ORANGE  = "\033[38;5;208m"
+PURPLE  = "\033[38;5;99m"
+JADE    = "\033[38;5;46m"
+
 
 
 
@@ -509,11 +521,13 @@ class manipulation_manager(object): # manipulation manager
     self._init_state = False # Placeholder, original functionality removed
 
     # moveit config and init
-    print("[0321]> roscpp_argv: %s" % str())
+    roscpp_argv = build_roscpp_argv(sys.argv)
+    print("[0321]> roscpp_argv: %s" % str(roscpp_argv))
     # pdb.set_trace()
 
-    moveit_commander.roscpp_initialize('joint_states:=%s' % JOINT_STATES_TOPIC)
+    moveit_commander.roscpp_initialize(roscpp_argv)
     rospy.init_node(MANIPULATOR_NODE_NAME, anonymous=True)
+    rospy.loginfo("[%s]: Node initialized successfully." % script_name)
 
     self.group = moveit_commander.MoveGroupCommander(MOVE_GROUP_NAME, wait_for_servers=MOVE_GROUP_WAIT_FOR_SERVERS)
     self.traj_client = actionlib.SimpleActionClient(LEFT_FJT_ACTION_NS, FollowJointTrajectoryAction)
@@ -584,7 +598,7 @@ class manipulation_manager(object): # manipulation manager
             return
         rospy.sleep(CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS)
 
-    pdb.set_trace()
+    # pdb.set_trace()
     wp_name = wp.wp_name
     tar_pose = wp.pose
     cur_pose = self.group.get_current_pose().pose
@@ -593,17 +607,23 @@ class manipulation_manager(object): # manipulation manager
 
     # attempt_max = WP_MOVEIT_ATTEMPT_MAX
 
-    for attempt in range(WP_MOVEIT_ATTEMPT_MAX):
+    for at in range(WP_MOVEIT_ATTEMPT_MAX):
 
-      print("[0618]> %s[wp/stk:%s/%s]>%s[%s]>%s[attempt:%s/%s]%s" % (
-          GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, RED, str(attempt+1), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
-      )
+      # print("[0618]> %s[wp/stk:%s/%s]>%s[%s]>%s[attempt:%s/%s]%s" % (
+      #     GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, RED, str(attempt+1), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
+      # )
+
+
+      # print("[0629]>%sORANGE%sPURPLE%sJADE%sMAGENTA%s" % (ORANGE, PURPLE, JADE, MAGENTA, RESET))
 
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-        rospy.loginfo(
-            "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
-            wp_idx + 1, stk_len, wp.wp_name, pos_err, quat_err
-        )
+        print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4frad)]%s" % (
+          GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
+      # if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
+      #   rospy.loginfo(
+      #       "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
+      #       wp_idx + 1, stk_len, wp.wp_name, pos_err, quat_err
+      #   )
         continue
 
       self.group.set_start_state_to_current_state()
@@ -615,20 +635,27 @@ class manipulation_manager(object): # manipulation manager
       )
 
       points = len(plan.joint_trajectory.points)
-      rospy.loginfo(
-          "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
-          wp_idx + 1, stk_len, wp.wp_name, fraction, points, pos_err, quat_err
-      )
+      # rospy.loginfo(
+      #     "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
+      #     wp_idx + 1, stk_len, wp.wp_name, fraction, points, pos_err, quat_err
+      # )
+
+      print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4frad]%s" % (
+          GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, fraction, points, pos_err, quat_err, RESET))
+
+
+
 
       if fraction < CARTESIAN_FRACTION_REQUIRED:
         rospy.logerr(
-            "Skipping execution for '%s': incomplete Cartesian plan (fraction=%.3f).",
+            RED+"Skipping execution for '%s': incomplete Cartesian plan (fraction=%.3f)."+RESET,
             wp_name, fraction
         )
         moveit_commander.roscpp_shutdown() #type:ignore
         return 2
 
       if points == 0:
+        print(RED+"[0651]>Skipping execution for '%s': no trajectory points."+RESET, wp_name)
         rospy.logerr("Skipping execution for '%s': no trajectory points.", wp_name)
         moveit_commander.roscpp_shutdown() #type:ignore
         return 3
@@ -883,7 +910,7 @@ class Test_Config:
     print("\n\n")
     wps_len = len(stk_wps)
     for idx, wp in enumerate(stk_wps):
-      print("[1064]> %s Moving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
+      print("[1064]> %sMoving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
       if wp.wp_name in ("init_pose", "init"):
         manipulator.mov_wp_jointangles(wp)
       elif FULL_JSPACE_ENABLE:
@@ -955,10 +982,6 @@ class Test_Config:
     return
 
   def run_test(self):
-
-    rospy.loginfo("[%s]:Initializing node: %s ... " % (script_name, MOVER_NODE_NAME))
-    rospy.init_node(MOVER_NODE_NAME, anonymous=True)
-    rospy.loginfo("[%s]: Node initialized successfully." % script_name)
 
     # load test wps stack
     stk_wps, stk_wp_str = self.build_wp_stack_ls(self.wp_list, self.init_pose, self.waypoint_loop)
