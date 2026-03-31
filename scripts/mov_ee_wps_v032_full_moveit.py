@@ -86,7 +86,8 @@ np.set_printoptions(formatter={'float': '{:.2g}'.format})
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
 # SESSION_NAME = "dataset_session_004_newformat"
-SESSION_NAME = "dataset_session_000_qual"
+# SESSION_NAME = "dataset_session_000_qual"
+SESSION_NAME = "dataset_session_001"
 TEST_NAME = "test_001"
 
 SESSION_DIR = "/home/smerx/bags/" + SESSION_NAME + "/"
@@ -121,8 +122,8 @@ TEST_LEN = 3
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
 WP_JOINT_VEL = .3 # rad/s
-WP_TCP_VEL = 1.0 # m/s
-WP_TCP_ACCEL = 0.10 # m/s^2
+WP_TCP_VEL = 0.3 # m/s
+WP_TCP_ACCEL = 0.2 # m/s^2
 WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.01 # q
 USE_LOCAL_CONFIG_SELECT = False
@@ -132,8 +133,8 @@ WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
 
 
 ## --- enable local overwrites
-# USE_LOCAL_WPS_LIST = False
-USE_LOCAL_WPS_LIST = True
+USE_LOCAL_WPS_LIST = False
+# USE_LOCAL_WPS_LIST = True
 WPS_LIST_LOCAL = [ \
 "l2",
 "l3",
@@ -622,9 +623,7 @@ class manipulation_manager(object): # manipulation manager
     #                                         timeout=WP_MOV_JOINTANGLE_TIMEOUT,
     #                                         threshold=self._joint_accuracy)
 
-    self.mov_wp_moveit(wp, 0, 0, None)
-
-    return #
+    return self.mov_wp_moveit(wp, 0, 0, None)
 
   def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr):
 
@@ -637,33 +636,19 @@ class manipulation_manager(object): # manipulation manager
             return
         rospy.sleep(CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS)
 
-    # pdb.set_trace()
     wp_name = wp.wp_name
     tar_pose = wp.pose
-    cur_pose = self.group.get_current_pose().pose
-    pos_err = pose_position_error(cur_pose, tar_pose)
-    quat_err = pose_orientation_error_rad(cur_pose, tar_pose)
-
-    # attempt_max = WP_MOVEIT_ATTEMPT_MAX
 
     for at in range(WP_MOVEIT_ATTEMPT_MAX):
 
-      # print("[0618]> %s[wp/stk:%s/%s]>%s[%s]>%s[attempt:%s/%s]%s" % (
-      #     GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, RED, str(attempt+1), str(WP_MOVEIT_ATTEMPT_MAX), RESET)
-      # )
-
-
-      # print("[0629]>%sORANGE%sPURPLE%sJADE%sMAGENTA%s" % (ORANGE, PURPLE, JADE, MAGENTA, RESET))
+      cur_pose = self.group.get_current_pose().pose
+      pos_err = pose_position_error(cur_pose, tar_pose)
+      quat_err = pose_orientation_error_rad(cur_pose, tar_pose)
 
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
         print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4frad)]%s" % (
           GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
-      # if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-      #   rospy.loginfo(
-      #       "WP %d/%d '%s' already reached (pos_err=%.4fm quat_err=%.4frad).",
-      #       wp_idx + 1, stk_len, wp.wp_name, pos_err, quat_err
-      #   )
-        continue
+        break
 
       self.group.set_start_state_to_current_state()
       plan, fraction = self.group.compute_cartesian_path(
@@ -674,16 +659,9 @@ class manipulation_manager(object): # manipulation manager
       )
 
       points = len(plan.joint_trajectory.points)
-      # rospy.loginfo(
-      #     "WP %d/%d '%s': fraction=%.3f points=%d pos_err=%.4fm quat_err=%.4frad",
-      #     wp_idx + 1, stk_len, wp.wp_name, fraction, points, pos_err, quat_err
-      # )
 
       print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4frad]%s" % (
           GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, fraction, points, pos_err, quat_err, RESET))
-
-
-
 
       if fraction < CARTESIAN_FRACTION_REQUIRED:
         rospy.logerr(
@@ -955,12 +933,19 @@ class Test_Config:
     wps_len = len(stk_wps)
     for idx, wp in enumerate(stk_wps):
       print("[1064]> %sMoving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
+      
+      result = None
       if wp.wp_name in ("init_pose", "init"):
-        manipulator.mov_wp_jointangles(wp)
+        result = manipulator.mov_wp_jointangles(wp)
       elif FULL_JSPACE_ENABLE:
-        manipulator.mov_wp_jointangles(wp)
+        result = manipulator.mov_wp_jointangles(wp)
       else:
-        manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr)
+        result = manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr)
+      
+      if result is not None and result != 0:
+        rospy.logerr("Aborting waypoint stack due to failure at waypoint '%s' (error code: %d).", wp.wp_name, result)
+        break # Exit the loop on failure
+
     rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
     return
 
@@ -1015,6 +1000,12 @@ class Test_Config:
     print("%sROS RQT Joint Angles CMD:%s \n%s\n" %  (YELLOW, RESET, ROS_RQT_JOINTANGLES_PLOT_CMD))
     return
 
+  # def print_ros_traj_cmd(self, idx):
+  #   ros_traj_cmd = "rosrun baxter_examples joint_recorder.py -f %s" \
+  #     % (os.path.join(self.run_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(idx + 1).zfill(3))))
+  #   print("%sROS trajectory record command:%s\n%s\n" % (YELLOW, RESET, ros_traj_cmd))
+  #   return
+
   def print_testrun_ros_cmds(self, idx):
     traj_record_cmd = "rosrun baxter_examples joint_recorder.py -f %s" \
       % (os.path.join(self.run_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(idx + 1).zfill(3))))
@@ -1046,11 +1037,17 @@ class Test_Config:
       print("%s=== Starting test run loop %s#%d/%d%s ===%s" % (
                         GREEN, YELLOW, run_idx + 1, self.testrun_loop, GREEN, RESET))
       self.run_dir = os.path.join(self.test_dir, "r%s" % str(run_idx + 1).zfill(3))
-      ensure_directory(self.run_dir)
+      # if not os.path.exists(self.run_dir):
+
+      if not os.path.isdir(self.run_dir):
+        os.makedirs(self.run_dir)
+        print("%sCreated run directory: %s%s %s" % (GREEN, CYAN, self.run_dir, RESET))
+      # ensure_directory(self.run_dir)
 
       testrun_tag = "%s_r%s" % (self.test_name, str(run_idx + 1).zfill(3))
       self.prompt_ready_enter_to_continue(testrun_tag)
       self.print_ros_rqt_cmds()
+      # self.print_ros_traj_cmd(run_idx)
       self.print_testrun_ros_cmds(run_idx)
       self.prompt_ready_enter_to_continue("start test run")
       self.mov_wps_stack(manipulator, stk_wps, dbgr) # ----------- mov wps stck
