@@ -86,8 +86,8 @@ np.set_printoptions(formatter={'float': '{:.2g}'.format})
 # ---------------------------------------------------------------------------
 # EXECUTE_CMD_ENABLED = False # Set to True to actually execute commands, False to skip execution (for testing)
 # SESSION_NAME = "dataset_session_004_newformat"
-# SESSION_NAME = "dataset_session_000_qual"
-SESSION_NAME = "dataset_session_001"
+SESSION_NAME = "dataset_session_000_qual"
+# SESSION_NAME = "dataset_session_001"
 TEST_NAME = "test_001"
 
 SESSION_DIR = "/home/smerx/bags/" + SESSION_NAME + "/"
@@ -933,7 +933,7 @@ class Test_Config:
     wps_len = len(stk_wps)
     for idx, wp in enumerate(stk_wps):
       print("[1064]> %sMoving to waypoint: %s%s%s" % (GREEN, CYAN, wp.wp_name, RESET))
-      
+
       result = None
       if wp.wp_name in ("init_pose", "init"):
         result = manipulator.mov_wp_jointangles(wp)
@@ -941,7 +941,7 @@ class Test_Config:
         result = manipulator.mov_wp_jointangles(wp)
       else:
         result = manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr)
-      
+
       if result is not None and result != 0:
         rospy.logerr("Aborting waypoint stack due to failure at waypoint '%s' (error code: %d).", wp.wp_name, result)
         break # Exit the loop on failure
