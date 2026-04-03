@@ -45,23 +45,23 @@ except ImportError:
 # CONFIGURATION
 # ---------------------------------------------------------------------------
 
-NUM_TESTS = 120 # Number of tests (pairs) to sample
+NUM_TESTS = 150 # Number of tests (pairs) to sample
 RANDOM_SEED = 42 # Optional fixed seed for reproducibility (set to None for non-deterministic)
-SESSION_NAME = "dataset_session_000_qual"
-# SESSION_NAME = "dataset_session_001"
+# SESSION_NAME = "dataset_session_000_qual"
+SESSION_NAME = "dataset_session_001"
 BASE_ROOT = "/home/smerx/bags" # Base root directory for all sessions #
-QUAL_TEST_EN = True
-# QUAL_TEST_EN = False
+# QUAL_TEST_EN = True
+QUAL_TEST_EN = False
 TEST_LEN = 2
-WAYPOINT_LOOP = 2
-TESTRUN_LOOP = 1
+WAYPOINT_LOOP = 3
+TESTRUN_LOOP = 3
 WP_JOINT_VEL = .3 # rad/s
 WP_TCP_VEL = 0.05 # m/s
 WP_TCP_ACCEL = 0.10 # m/s^2
 WP_POSE_TOL = 0.02 # m
 WP_QUAT_TOL = 0.2 # q
 TESTRUN_SLEEP_SECS = 2.0 # seconds
-WP_SLEEP_SECS  = 0.2 # seconds   self.waypoint_sleep_secs
+WP_SLEEP_SECS  = 0.5 # seconds   self.waypoint_sleep_secs
 
 
 # Default orientation (same for all waypoints)

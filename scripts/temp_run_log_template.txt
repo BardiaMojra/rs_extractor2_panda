@@ -1,0 +1,44 @@
+test_name: test_001
+test_dir: /home/smerx/bags/dataset_session_001/test_001
+test_cfg_yaml_path: /home/smerx/bags/dataset_session_001/test_001/test_001_config.yaml
+test_log_path: /home/smerx/bags/dataset_session_001/test_001/test_001_log.txt
+testrun_loop: 3
+waypoint_loop: 3
+wp_list: ['c2', 'r3']
+wp_list.len: 8
+  waypoints:
+    (init_pose),
+    (c2),
+    (r3),
+    (c2),
+    (r3),
+    (c2),
+    (r3),
+    (init_pose)
+testrun_log_01:
+  (init_pose): reached via joint angle
+  (c2): reached via moveit
+  (r3): reached via moveit
+  (c2): reached via moveit
+  (r3): failed: moveit error: [error message]
+  (c2): skipped
+  (r3): skipped
+  (init_pose): skipped
+testrun_log_02:
+  (init_pose): reached via joint angle
+  (c2): reached via moveit
+  (r3): reached via moveit
+  (c2): reached via moveit
+  (r3): failed: moveit error: [error message]
+  (c2): skipped
+  (r3): skipped
+  (init_pose): skipped
+testrun_log_03:
+  (init_pose): reached via joint angle
+  (c2): reached via moveit
+  (r3): reached via moveit
+  (c2): reached via moveit
+  (r3): failed: moveit error: [error message]
+  (c2): skipped
+  (r3): skipped
+  (init_pose): skipped
