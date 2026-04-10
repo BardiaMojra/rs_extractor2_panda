@@ -122,8 +122,8 @@ TEST_LEN = 3
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
 WP_JOINT_VEL = .3 # rad/s
-WP_TCP_VEL = 0.3 # m/s
-WP_TCP_ACCEL = 0.2 # m/s^2
+WP_TCP_VEL = 0.10 # MoveIt scaling factor [0,1]
+WP_TCP_ACCEL = 0.02 # MoveIt scaling factor [0,1]
 WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.01 # q
 USE_LOCAL_CONFIG_SELECT = False
@@ -155,11 +155,11 @@ CARTESIAN_FRACTION_REQUIRED = 0.999
 MANIPULATOR_NODE_NAME = 'baxter_manipulator_left'
 MOVE_GROUP_NAME = 'left_arm'
 TRAJ_POINT_EFFORT = None # default 2.0
-TRAJ_POINT_EFFORT = 2.0 # default 2.0
+# TRAJ_POINT_EFFORT = 2.0 # default 2.0
 # [e0, e1, e2, e3, e4, e5, e6] # default 2.0
 # left_s0, left_s1, left_e0, left_e1: max magnitude 50.0 Nm
 # left_w0, left_w1, left_w2: max magnitude 15.0 Nm
-TRAJ_POINT_EFFORT = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0] # default 2.0
+# TRAJ_POINT_EFFORT = [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0] # default 2.0
 # TRAJ_POINT_EFFORT = [50.0, 50.0, 50.0, 50.0, 15.0, 15.0, 15.0] # default 2.0 - max
 WP_MOV_JOINTANGLE_TIMEOUT = 20.0 # sec
 AVOID_COLLISIONS = False
@@ -177,6 +177,10 @@ WP_GOAL_REACH_TIME_TOL = int(2.0) # secs
 
 WP_MOVEIT_ATTEMPT_MAX = 3
 WP_MOVEIT_JOINTANGLE_TOL = .01
+WP_TRAJECTORY_TIME_STRETCH = 2.5
+WP_SETTLE_TIMEOUT = 3.0
+WP_SETTLE_POLL_SECS = 0.05
+WP_SETTLE_STABLE_SAMPLES = 3
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -459,6 +463,130 @@ def extract_plan_trajectory(plan_result):
   return None
 
 
+def stretch_trajectory_timing(plan, time_scale):
+  if time_scale is None or time_scale <= 1.0:
+    return plan
+
+  for pt in plan.joint_trajectory.points:
+    pt.time_from_start = rospy.Duration.from_sec(pt.time_from_start.to_sec() * time_scale)
+    if pt.velocities:
+      pt.velocities = [v / time_scale for v in pt.velocities]
+    if pt.accelerations:
+      accel_scale = time_scale * time_scale
+      pt.accelerations = [a / accel_scale for a in pt.accelerations]
+
+  return plan
+
+
+def retime_trajectory_for_execution(group, plan,
+                                    velocity_scale=WP_TCP_VEL,
+                                    acceleration_scale=WP_TCP_ACCEL,
+                                    time_stretch=WP_TRAJECTORY_TIME_STRETCH):
+  try:
+    plan = group.retime_trajectory(
+        group.get_current_state(),
+        plan,
+        velocity_scale,
+        acceleration_scale
+    )
+  except TypeError:
+    plan = group.retime_trajectory(group.get_current_state(), plan, velocity_scale)
+  except Exception as exc:
+    rospy.logwarn("Retime failed: %s. Executing with original timing.", exc)
+  return stretch_trajectory_timing(plan, time_stretch)
+
+
+def get_current_joint_goal_max_error(group, joint_goal, joint_names):
+  cur_names = list(group.get_active_joints())
+  cur_vals = group.get_current_joint_values()
+  cur_by_name = dict(zip(cur_names, cur_vals))
+  missing = [name for name in joint_names if name not in cur_by_name]
+  if missing:
+    raise ValueError("current joint state missing joints: %s" % missing)
+  err = [abs(cur_by_name[name] - joint_goal[name]) for name in joint_names]
+  return max(err) if err else 0.0
+
+
+def wait_for_joint_goal(group, joint_goal, joint_names,
+                        tolerance, timeout_sec=WP_SETTLE_TIMEOUT,
+                        poll_sec=WP_SETTLE_POLL_SECS,
+                        stable_samples=WP_SETTLE_STABLE_SAMPLES):
+  start_wall = time.time()
+  stable_hits = 0
+  last_max_err = None
+
+  while not rospy.is_shutdown() and (time.time() - start_wall) < timeout_sec:
+    try:
+      last_max_err = get_current_joint_goal_max_error(group, joint_goal, joint_names)
+    except Exception as exc:
+      return False, None, "failed to read joint goal error: %s" % exc
+
+    if last_max_err <= tolerance:
+      stable_hits += 1
+      if stable_hits >= stable_samples:
+        return True, last_max_err, None
+    else:
+      stable_hits = 0
+
+    rospy.sleep(poll_sec)
+
+  if last_max_err is None:
+    return False, None, "joint goal wait timed out without samples"
+
+  return (
+      False,
+      last_max_err,
+      "joint goal did not settle (max_joint_err=%.4frad after %.1fs)" % (
+          last_max_err, timeout_sec
+      )
+  )
+
+
+def get_current_pose_errors(group, target_pose):
+  cur_pose = group.get_current_pose().pose
+  pos_err = pose_position_error(cur_pose, target_pose)
+  quat_err = pose_orientation_error_rad(cur_pose, target_pose)
+  return cur_pose, pos_err, quat_err
+
+
+def wait_for_pose_goal(group, target_pose,
+                       pos_tol, quat_tol,
+                       timeout_sec=WP_SETTLE_TIMEOUT,
+                       poll_sec=WP_SETTLE_POLL_SECS,
+                       stable_samples=WP_SETTLE_STABLE_SAMPLES):
+  start_wall = time.time()
+  stable_hits = 0
+  last_pos_err = None
+  last_quat_err = None
+
+  while not rospy.is_shutdown() and (time.time() - start_wall) < timeout_sec:
+    try:
+      _, last_pos_err, last_quat_err = get_current_pose_errors(group, target_pose)
+    except Exception as exc:
+      return False, None, None, "failed to read current pose: %s" % exc
+
+    if last_pos_err <= pos_tol and last_quat_err <= quat_tol:
+      stable_hits += 1
+      if stable_hits >= stable_samples:
+        return True, last_pos_err, last_quat_err, None
+    else:
+      stable_hits = 0
+
+    rospy.sleep(poll_sec)
+
+  if last_pos_err is None or last_quat_err is None:
+    return False, None, None, "pose goal wait timed out without samples"
+
+  return (
+      False,
+      last_pos_err,
+      last_quat_err,
+      "pose goal did not settle (pos_err=%.4fm quat_err=%.4frad after %.1fs)" % (
+          last_pos_err, last_quat_err, timeout_sec
+      )
+  )
+
+
 
 def execute_with_follow_joint_trajectory(client, plan):
   points = len(plan.joint_trajectory.points)
@@ -685,15 +813,7 @@ class manipulation_manager(object): # manipulation manager
     ordered_goal = [joint_goal[name] for name in active_joints]
 
     try:
-      cur_names = list(self.group.get_active_joints())
-      cur_vals = self.group.get_current_joint_values()
-      cur_by_name = dict(zip(cur_names, cur_vals))
-      err = [
-          abs(cur_by_name.get(name, float("inf")) - joint_goal[name])
-          if name in cur_by_name else float("inf")
-          for name in active_joints
-      ]
-      max_joint_err = max(err) if err else float("inf")
+      max_joint_err = get_current_joint_goal_max_error(self.group, joint_goal, active_joints)
       if max_joint_err <= self._joint_accuracy:
         rospy.loginfo("Jointspace goal '%s' already reached (max_joint_err=%.4frad).", wp.wp_name, max_joint_err)
         return build_motion_result(wp.wp_name, method, "reached")
@@ -731,6 +851,7 @@ class manipulation_manager(object): # manipulation manager
           last_error = "no motion plan found"
           continue
 
+        plan = retime_trajectory_for_execution(self.group, plan)
         plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
         if self.use_fjt:
           ok, exec_error = execute_with_follow_joint_trajectory(self.traj_client, plan)
@@ -740,8 +861,23 @@ class manipulation_manager(object): # manipulation manager
           last_error = exec_error or "joint-target execution returned failure"
           continue
 
-        rospy.sleep(WP_SLEEP_SECS)
-        return build_motion_result(wp.wp_name, method, "reached")
+        settled, max_joint_err, wait_error = wait_for_joint_goal(
+            self.group,
+            joint_goal,
+            active_joints,
+            self._joint_accuracy
+        )
+        if settled:
+          rospy.sleep(WP_SLEEP_SECS)
+          return build_motion_result(wp.wp_name, method, "reached")
+
+        last_error = wait_error or (
+            "joint goal did not settle (max_joint_err=%s)" % format_error_text(max_joint_err)
+        )
+        rospy.logwarn(
+            "Joint goal '%s' did not settle on attempt %d/%d: %s",
+            wp.wp_name, attempt_idx + 1, move_wp_ja_attempt_max, last_error
+        )
       except Exception as exc:
         last_error = "joint planning/execution raised: %s" % exc
         rospy.logwarn("Joint planning/execution raised for '%s' attempt %d/%d: %s", wp.wp_name, attempt_idx + 1, move_wp_ja_attempt_max, exc)
@@ -792,12 +928,10 @@ class manipulation_manager(object): # manipulation manager
 
     for at in range(WP_MOVEIT_ATTEMPT_MAX):
       try:
-        cur_pose = self.group.get_current_pose().pose
+        _, pos_err, quat_err = get_current_pose_errors(self.group, tar_pose)
       except Exception as exc:
         rospy.logerr("Failed to read current pose for '%s': %s", wp_name, exc)
         return build_motion_result(wp_name, method, "failed", "failed to read current pose: %s" % exc)
-      pos_err = pose_position_error(cur_pose, tar_pose)
-      quat_err = pose_orientation_error_rad(cur_pose, tar_pose)
 
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
         print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4frad)]%s" % (
@@ -834,14 +968,8 @@ class manipulation_manager(object): # manipulation manager
         rospy.logerr("Skipping execution for '%s': no trajectory points.", wp_name)
         return build_motion_result(wp_name, method, "failed", "no trajectory points")
 
-      # Retime to keep Baxter's joint trajectory controller happier.
-      try:
-        plan = self.group.retime_trajectory(self.group.get_current_state(), plan, WP_TCP_VEL, WP_TCP_ACCEL)
-      except TypeError:
-        plan = self.group.retime_trajectory(self.group.get_current_state(), plan, WP_TCP_VEL)
-      except Exception as exc:
-        rospy.logwarn("Retime failed for '%s': %s. Executing unretimed plan.", wp_name, exc)
-
+      # Retime and slow the executed trajectory to reduce overshoot at the TCP.
+      plan = retime_trajectory_for_execution(self.group, plan)
       plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
 
       if self.use_fjt:
@@ -854,8 +982,26 @@ class manipulation_manager(object): # manipulation manager
         rospy.logerr("Controller execution failed at waypoint '%s': %s", wp_name, last_error)
         return build_motion_result(wp_name, method, "failed", last_error)
 
-      rospy.sleep(WP_SLEEP_SECS)
-      return build_motion_result(wp_name, method, "reached")
+      settled, pos_err, quat_err, wait_error = wait_for_pose_goal(
+          self.group,
+          tar_pose,
+          WP_POSE_TOL,
+          WP_QUAT_TOL
+      )
+      if settled:
+        rospy.sleep(WP_SLEEP_SECS)
+        return build_motion_result(wp_name, method, "reached")
+
+      last_error = wait_error or (
+          "pose goal did not settle (pos_err=%s quat_err=%s)" % (
+              format_error_text(pos_err),
+              format_error_text(quat_err)
+          )
+      )
+      rospy.logwarn(
+          "Waypoint '%s' did not settle on attempt %d/%d: %s",
+          wp_name, at + 1, WP_MOVEIT_ATTEMPT_MAX, last_error
+      )
 
     return build_motion_result(wp_name, method, "failed", last_error or "MoveIt did not reach waypoint")
     # end of mov_wp_moveit()
