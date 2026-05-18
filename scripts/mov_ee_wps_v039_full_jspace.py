@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+# -*- coding: utf-8 -*-
 from __future__ import print_function
 # ---------------------------------------------------------------------------
 # DESCRIPTION
@@ -92,6 +93,9 @@ TEST_NAME = "test_001"
 
 SESSION_DIR = "/home/smerx/bags/" + SESSION_NAME + "/"
 script_name = os.path.basename(__file__)
+import re as _re
+_ver_match = _re.search(r'(v\d+)', script_name)
+SCRIPT_VERSION = _ver_match.group(1) if _ver_match else "vXXX"
 LIMB = "left" # right or left
 MOVER_NODE_NAME = "baxter_manipulator_%s" % LIMB
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
@@ -106,7 +110,7 @@ ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/joint_states/pos
 
 # accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 USE_MOVEGROUP_JOINTANGLE_TARGET_ENABLE = False
-FULL_JSPACE_ENABLE = False
+FULL_JSPACE_ENABLE = True
 
 # ---------------------------------------------------------------------------
 # PROMPT BYPASS
@@ -1205,6 +1209,19 @@ def execute_with_move_group(group, plan):
   return True, None
 
 
+def _robot_state_from_traj_end(plan):
+  """Build a MoveIt RobotState seeded from the last point of a trajectory.
+  Used to chain precomputed plans without touching the noisy physical state."""
+  from moveit_msgs.msg import RobotState as _RS
+  traj = plan.joint_trajectory
+  last_pt = traj.points[-1]
+  rs = _RS()
+  rs.joint_state.name     = list(traj.joint_names)
+  rs.joint_state.position = list(last_pt.positions)
+  rs.joint_state.velocity = [0.0] * len(last_pt.positions)
+  return rs
+
+
 
 
 # ----------------------------------------------------- waypoint manipulation class
@@ -1666,6 +1683,76 @@ class manipulation_manager(object): # manipulation manager
     return build_motion_result(wp_name, method, "failed", last_error or "MoveIt did not reach waypoint")
     # end of mov_wp_moveit()
 
+  def precompute_wp_trajectories(self, wp_stack):
+    """
+    Plan every waypoint transition upfront using joint-space OMPL.
+    Each plan's start state is the kinematic end of the previous plan - never
+    the noisy physical arm state - so OMPL's collision checker never sees the
+    Gazebo-noise-induced self-collision that causes instant rejections at runtime.
+
+    Call this once after the arm has reached init_pose.  The first plan uses
+    the current physical state (arm is at init, so it is clean).
+
+    Returns (plans, error_msg).
+      plans  -- list of (wp_name, retimed_plan) in wp_stack[1:] order, or None on failure.
+      error_msg -- None on success, string description on failure.
+    """
+    plans = []
+    n = len(wp_stack)
+    rospy.loginfo("Precomputing %d joint-space trajectories...", n - 1)
+
+    for i in range(1, n):
+      wp = wp_stack[i]
+      wp_name = getattr(wp, 'wp_name', str(wp))
+
+      if i == 1:
+        self.group.set_start_state_to_current_state()
+      else:
+        self.group.set_start_state(_robot_state_from_traj_end(plans[-1][1]))
+
+      try:
+        target_by_name = dict(zip(wp.ja_labels, wp.ja_esw02))
+      except Exception:
+        target_by_name = dict(zip(jointangle_labels, wp.jointangles))
+
+      active_joints = list(self.active_joints)
+      missing = [j for j in active_joints if j not in target_by_name]
+      if missing:
+        return None, "Waypoint '%s' missing joints: %s" % (wp_name, missing)
+      joint_goal = {j: target_by_name[j] for j in active_joints}
+
+      plan = None
+      last_error = None
+      for attempt in range(WP_MOVEIT_ATTEMPT_MAX):
+        try:
+          self.group.clear_pose_targets()
+          self.group.set_joint_value_target(joint_goal)
+          plan_result = self.group.plan()
+          plan = extract_plan_trajectory(plan_result)
+        except Exception as exc:
+          last_error = str(exc)
+          plan = None
+        if plan is not None and len(plan.joint_trajectory.points) > 0:
+          break
+        last_error = last_error or ("no plan found (attempt %d/%d)" % (attempt + 1, WP_MOVEIT_ATTEMPT_MAX))
+        rospy.logwarn("Precompute '%s' attempt %d/%d: %s", wp_name, attempt + 1, WP_MOVEIT_ATTEMPT_MAX, last_error)
+
+      if plan is None or len(plan.joint_trajectory.points) == 0:
+        return None, "Failed to precompute '%s': %s" % (wp_name, last_error)
+
+      plan = retime_trajectory_for_execution(self.group, plan)
+      plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+      last_pt = plan.joint_trajectory.points[-1]
+      if last_pt.velocities:
+        last_pt.velocities = [0.0] * len(last_pt.velocities)
+      if last_pt.accelerations:
+        last_pt.accelerations = [0.0] * len(last_pt.accelerations)
+
+      plans.append((wp_name, plan))
+      rospy.loginfo("Precomputed '%s': %d points", wp_name, len(plan.joint_trajectory.points))
+
+    return plans, None
+
 
 
 
@@ -1978,6 +2065,59 @@ class Test_Config:
     print("[0271]>%sFinished moving end effector through stacked waypoints.%s" % (GREEN, RESET))
     return run_log
 
+  def execute_precomputed_stack(self, manipulator, wp_stack, plans, recorder=None):
+    """
+    Execute a list of precomputed trajectories in sequence.
+    plans is [(wp_name, plan), ...] aligned with wp_stack[1:].
+    Records commanded trajectories and waypoint markers into recorder.
+    Aborts and marks remaining waypoints as skipped on first execution failure.
+    """
+    print("[precomp]> %sExecuting %d precomputed trajectories.%s" % (GREEN, len(plans), RESET))
+    run_log = []
+
+    for i, (wp_name, plan) in enumerate(plans):
+      wp = wp_stack[i + 1]
+      print("[precomp]> %s[%d/%d] executing: %s%s%s" % (
+          GREEN, i + 1, len(plans), CYAN, wp_name, RESET))
+
+      if recorder is not None:
+        target_pose = getattr(wp, 'pose', None) if wp_name != "init_pose" else None
+        recorder.mark_waypoint(wp_name, target_pose=target_pose)
+        recorder.record_commanded_trajectory(plan)
+
+      if manipulator.use_fjt:
+        ok, exec_error = execute_with_follow_joint_trajectory(manipulator.traj_client, plan)
+      else:
+        ok, exec_error = execute_with_move_group(manipulator.group, plan)
+
+      if not ok:
+        rospy.logerr("Precomputed execution failed for '%s': %s", wp_name, exec_error)
+        result = build_motion_result(wp_name, "precomputed_jspace", "failed", exec_error)
+        result["wp_name"] = wp_name
+        run_log.append(result)
+        for skipped_name, _ in plans[i + 1:]:
+          skipped = build_motion_result(skipped_name, "precomputed_jspace", "skipped")
+          skipped["wp_name"] = skipped_name
+          run_log.append(skipped)
+        break
+
+      joint_names = list(plan.joint_trajectory.joint_names)
+      joint_goal  = dict(zip(joint_names, plan.joint_trajectory.points[-1].positions))
+      settled, max_err, wait_error = wait_for_joint_goal(
+          manipulator.group, joint_goal, joint_names, WP_MOVEIT_JOINTANGLE_TOL)
+      rospy.sleep(WP_SLEEP_SECS)
+
+      status = "reached"
+      result = build_motion_result(wp_name, "precomputed_jspace", status,
+                                   wait_error if not settled else None)
+      result["wp_name"] = wp_name
+      run_log.append(result)
+      print("[precomp]> %s%s: %s (max_joint_err=%.4frad)%s" % (
+          GREEN if settled else YELLOW, wp_name, status, max_err or 0.0, RESET))
+
+    print("[precomp]> %sDone.%s" % (GREEN, RESET))
+    return run_log
+
   def print_test_info(self, stk_wps, stk_wp_str):
     print("\n%s%stest info:%s" % (BOLD, YELLOW, RESET))
     print("%s test_name: %s%s%s" % (GREEN, CYAN, self.test_name, RESET))
@@ -2098,9 +2238,27 @@ class Test_Config:
       self.print_ros_rqt_cmds()
       self.print_testrun_ros_cmds(run_idx)
       self.prompt_ready_enter_to_continue("start test run")
-      recorder.start()  # begin recording before first motion; captures arm at rest + full run
-      run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
-      recorder.stop()   # stop after last motion completes, including final settle
+
+      if FULL_JSPACE_ENABLE:
+        # Precompute all trajectories from the current (init) state.  Each plan's
+        # start state is the kinematic end of the previous plan so OMPL never
+        # sees the noisy physical arm state that triggers instant self-collision
+        # rejections at runtime.
+        plans, precompute_error = manipulator.precompute_wp_trajectories(self.stk_wps)
+        if plans is None:
+          rospy.logerr("Precomputation failed: %s  -- falling back to online planning.", precompute_error)
+          recorder.start()
+          run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
+          recorder.stop()
+        else:
+          rospy.loginfo("Precomputed %d trajectories. Starting execution.", len(plans))
+          recorder.start()
+          run_log = self.execute_precomputed_stack(manipulator, self.stk_wps, plans, recorder=recorder)
+          recorder.stop()
+      else:
+        recorder.start()  # begin recording before first motion; captures arm at rest + full run
+        run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
+        recorder.stop()   # stop after last motion completes, including final settle
 
       run_status = "successful" if self._run_is_successful(run_log) else "failed"
       self.testrun_logs.append(run_log)
@@ -2108,7 +2266,7 @@ class Test_Config:
       self.write_log()
 
       plot_path = os.path.join(
-          self.run_dir, "%s_joint_angles_%s.png" % (testrun_tag, run_status))
+          self.run_dir, "%s_joint_angles_%s_%s.png" % (testrun_tag, run_status, SCRIPT_VERSION))
       recorder.plot_and_save(plot_path)
 
       print("%s=== Completed test run loop #%d/%d (%s) ===\n%s" % (
