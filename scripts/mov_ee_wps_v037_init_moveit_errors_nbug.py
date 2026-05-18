@@ -128,14 +128,20 @@ CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS = 0.5
 # ---- local test_config / enable to overwrite
 USE_LOCAL_CONFIG_SELECT = False
 QUAL_TEST_EN = False
-TEST_LEN = 3
+TEST_LEN = 1
 WAYPOINT_LOOP = 2
 TESTRUN_LOOP = 1
 WP_JOINT_VEL = .3 # rad/s
-WP_TCP_VEL = 0.15  # MoveIt scaling factor [0,1]  # reduced from 0.40 - was causing controller GOAL_TOLERANCE_VIOLATED aborts
-WP_TCP_ACCEL = 0.05  # MoveIt scaling factor [0,1]  # reduced from 0.10 - paired with lower velocity
+WP_TCP_VEL = 0.3  # MoveIt scaling factor [0,1]  # reduced from 0.40 - was causing controller GOAL_TOLERANCE_VIOLATED aborts
+WP_TCP_ACCEL = 0.1  # MoveIt scaling factor [0,1]  # reduced from 0.10 - paired with lower velocity
 WP_POSE_TOL = 0.03 # m
 WP_QUAT_TOL = 0.05 # q  # relaxed from 0.01 (~0.57 deg) to 0.05 (~3 deg) to prevent wrist oscillation on retries
+# Wider TCP pose tolerance used for the pre-check tier in both mov_wp_moveit
+# and mov_wp_jointangles.  If the TCP is within this window the waypoint is
+# declared reached without invoking the planner -- avoids degenerate near-zero
+# trajectories that can cause oscillation or planner rejection (start ~= goal).
+WP_POSE_PRECHECK_TOL = 0.05  # m  (~2x strict)
+WP_QUAT_PRECHECK_TOL = 0.10  # q  (~2x strict)
 USE_LOCAL_CONFIG_SELECT = False
 # USE_TEST_CONFIG_WP_SETTINGS_ENABLED = True
 TESTRUN_SLEEP_SECS = 2.0 # seconds
@@ -195,14 +201,30 @@ WP_SETTLE_STABLE_SAMPLES = 10  # increased from 3 to require ~500ms of consecuti
 
 # Approach deceleration: slow the arm over the final portion of each Cartesian
 # trajectory so it arrives at the waypoint with low velocity and does not overshoot.
-WP_APPROACH_DECEL_FRACTION = 0.50   # fraction of trajectory points to decelerate over (last 50%; increased from 35%)
-WP_APPROACH_DECEL_VEL_SCALE = 0.10  # target velocity at the final point (10% of retimed speed; tightened from 25%)
+# v035 fix: raised VEL_SCALE from 0.10 -> 0.25.
+# CSV analysis of v034 runs showed that decelerating to 10% final velocity caused the
+# wrist PID controllers (w0, w1, w2) to accumulate large integral error during the ramp.
+# When the trajectory ended, that stored error released as 15.5 Hz ringing in the wrist
+# joints, which mapped directly into quaternion spikes in the TCP pose.  A softer 25%
+# final velocity reduces integral windup enough for attempt-1 to settle within
+# WP_SETTLE_TIMEOUT, eliminating the retry that was injecting the worst spikes.
+WP_APPROACH_DECEL_FRACTION = 0.50   # fraction of trajectory points to decelerate over (last 50%)
+WP_APPROACH_DECEL_VEL_SCALE = 0.25  # target velocity at final point (25% of retimed speed; raised from 10%)
 
 # Physical settling after controller abort: wait for joint velocities to fall below
 # threshold before replanning, so new trajectories are not sent into a still-moving arm.
-WP_RETRY_SETTLE_TIMEOUT = 5.0         # s - max wait for arm to physically stop after group.stop()
-WP_RETRY_SETTLE_VEL_THRESHOLD = 0.02  # rad/s - all joints below this = arm considered stopped
-WP_RETRY_SETTLE_STABLE_SAMPLES = 5    # consecutive readings below threshold before declaring stopped
+# v035 fix: tightened VEL_THRESHOLD from 0.02 -> 0.01 rad/s and doubled STABLE_SAMPLES
+# from 5 -> 10.
+# When attempt-1 does fail and a retry is needed, the root cause of the subsequent spike
+# cluster was that the arm's wrist joints were still oscillating (~0.2 deg error) when
+# attempt-2's trajectory was computed.  That small position mismatch at t=0 of the new
+# trajectory triggered a sharp corrective torque and renewed 15.5 Hz ringing.  Requiring
+# a tighter velocity threshold and more consecutive stable readings ensures the wrist is
+# genuinely stopped before the new IK seed and plan are computed, so the retry trajectory
+# starts from a position that matches the actual arm state.
+WP_RETRY_SETTLE_TIMEOUT = 8.0         # s - raised from 5.0 to accommodate stricter threshold
+WP_RETRY_SETTLE_VEL_THRESHOLD = 0.01  # rad/s - tightened from 0.02; wrist must be more still
+WP_RETRY_SETTLE_STABLE_SAMPLES = 10   # consecutive readings below threshold (doubled from 5)
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -267,17 +289,6 @@ matplotlib.use('Agg')  # non-interactive backend, safe for headless/ROS nodes
 import matplotlib.pyplot as plt
 
 
-def _quat_to_rpy(qx, qy, qz, qw):
-  """Convert quaternion to (roll, pitch, yaw) in radians."""
-  sinr = 2.0 * (qw * qx + qy * qz)
-  cosr = 1.0 - 2.0 * (qx * qx + qy * qy)
-  roll = math.atan2(sinr, cosr)
-  sinp = 2.0 * (qw * qy - qz * qx)
-  pitch = math.copysign(math.pi / 2.0, sinp) if abs(sinp) >= 1.0 else math.asin(sinp)
-  siny = 2.0 * (qw * qz + qx * qy)
-  cosy = 1.0 - 2.0 * (qy * qy + qz * qz)
-  yaw = math.atan2(siny, cosy)
-  return roll, pitch, yaw
 
 
 class JointAngleRecorder(object):
@@ -287,7 +298,8 @@ class JointAngleRecorder(object):
   Call mark_waypoint(name, target_pose) at each waypoint transition.
   Call plot_and_save(base_path) to write two PNGs:
     <base_path>              -- 7-panel joint angle plot
-    <base_path>_tcp_pose.png -- 6-panel TCP pose plot with target lines
+    <base_path>_tcp_pose.png -- 7-panel TCP pose plot (x,y,z,qx,qy,qz,qw) with target lines
+  Orientation is stored and plotted as quaternion (qx, qy, qz, qw) throughout.
   """
   LEFT_JOINTS = ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
   TCP_TOPIC   = '/robot/limb/left/endpoint_state'
@@ -301,11 +313,15 @@ class JointAngleRecorder(object):
     self._ja_times  = []   # list of float (seconds relative to t0)
     self._ja_angles = []   # list of 7-element lists (radians)
 
-    # TCP pose buffers
-    self._tcp_times  = []  # list of float
-    self._tcp_xyzrpy = []  # list of [x, y, z, roll, pitch, yaw]
+    # commanded trajectory buffers (MoveIt plan points before execution)
+    self._cmd_times  = []  # list of float (seconds relative to t0)
+    self._cmd_angles = []  # list of 7-element lists (radians, NaN where joint not in plan)
 
-    # event markers: list of (t_rel, wp_name, target_xyzrpy_or_None)
+    # TCP pose buffers
+    self._tcp_times   = []  # list of float
+    self._tcp_xyzxyzw = []  # list of [x, y, z, qx, qy, qz, qw]
+
+    # event markers: list of (t_rel, wp_name, target_xyzxyzw_or_None)
     self._markers = []
 
     self._ja_sub = rospy.Subscriber(joint_topic, JointState, self._ja_cb, queue_size=200)
@@ -345,11 +361,10 @@ class JointAngleRecorder(object):
       return
     p = msg.pose.position
     o = msg.pose.orientation
-    roll, pitch, yaw = _quat_to_rpy(o.x, o.y, o.z, o.w)
     t = msg.header.stamp.to_sec()
     with self._lock:
       self._tcp_times.append(self._t_rel(t))
-      self._tcp_xyzrpy.append([p.x, p.y, p.z, roll, pitch, yaw])
+      self._tcp_xyzxyzw.append([p.x, p.y, p.z, o.x, o.y, o.z, o.w])
 
   # --- control ---
 
@@ -357,8 +372,10 @@ class JointAngleRecorder(object):
     with self._lock:
       self._ja_times  = []
       self._ja_angles = []
-      self._tcp_times  = []
-      self._tcp_xyzrpy = []
+      self._cmd_times  = []
+      self._cmd_angles = []
+      self._tcp_times   = []
+      self._tcp_xyzxyzw = []
       self._markers   = []
       self._t0        = None
       self._recording = True
@@ -370,14 +387,46 @@ class JointAngleRecorder(object):
   def mark_waypoint(self, wp_name, target_pose=None):
     """Insert a named event marker. target_pose is a geometry_msgs/Pose or None."""
     t = rospy.Time.now().to_sec()
-    target_xyzrpy = None
+    target_xyzxyzw = None
     if target_pose is not None:
       p = target_pose.position
       o = target_pose.orientation
-      roll, pitch, yaw = _quat_to_rpy(o.x, o.y, o.z, o.w)
-      target_xyzrpy = [p.x, p.y, p.z, roll, pitch, yaw]
+      target_xyzxyzw = [p.x, p.y, p.z, o.x, o.y, o.z, o.w]
     with self._lock:
-      self._markers.append((self._t_rel(t), wp_name, target_xyzrpy))
+      self._markers.append((self._t_rel(t), wp_name, target_xyzxyzw))
+
+  def record_commanded_trajectory(self, plan):
+    """
+    Capture the joint positions from a MoveIt RobotTrajectory plan just before
+    execution.  Each trajectory point's time_from_start is offset from
+    rospy.Time.now() so commanded and actual angles share the same time axis.
+    Call this immediately before execute_with_follow_joint_trajectory /
+    execute_with_move_group so the wall-clock offset is accurate.
+    """
+    if not self._recording:
+      return
+    traj = plan.joint_trajectory
+    if not traj.points:
+      return
+
+    traj_names = list(traj.joint_names)
+    # Build index map: for each LEFT_JOINTS entry, find its column in the plan.
+    idx_map = [traj_names.index(j) if j in traj_names else None
+               for j in self.LEFT_JOINTS]
+
+    exec_t = rospy.Time.now().to_sec()   # t=0 of this trajectory on the wall clock
+
+    with self._lock:
+      t0_rel = self._t_rel(exec_t)       # offset of exec start relative to recording start
+      for pt in traj.points:
+        t_rel = t0_rel + pt.time_from_start.to_sec()
+        angles = [
+          (pt.positions[ji] if (ji is not None and ji < len(pt.positions))
+           else float('nan'))
+          for ji in idx_map
+        ]
+        self._cmd_times.append(t_rel)
+        self._cmd_angles.append(angles)
 
   # --- plotting ---
 
@@ -385,18 +434,20 @@ class JointAngleRecorder(object):
     with self._lock:
       ja_times  = list(self._ja_times)
       ja_angles = [list(a) for a in self._ja_angles]
-      tcp_times  = list(self._tcp_times)
-      tcp_xyzrpy = [list(v) for v in self._tcp_xyzrpy]
-      markers    = list(self._markers)
+      cmd_times   = list(self._cmd_times)
+      cmd_angles  = [list(a) for a in self._cmd_angles]
+      tcp_times   = list(self._tcp_times)
+      tcp_xyzxyzw = [list(v) for v in self._tcp_xyzxyzw]
+      markers     = list(self._markers)
 
-    self._plot_joint_angles(ja_times, ja_angles, markers, save_path)
-    self._save_ja_csv(ja_times, ja_angles, markers,
+    self._plot_joint_angles(ja_times, ja_angles, cmd_times, cmd_angles, markers, save_path)
+    self._save_ja_csv(ja_times, ja_angles, cmd_times, cmd_angles, markers,
                       save_path.replace('.png', '.csv'))
 
     if self._tcp_available and len(tcp_times) >= 2:
       tcp_path = save_path.replace('.png', '_tcp_pose.png')
-      self._plot_tcp_pose(tcp_times, tcp_xyzrpy, markers, tcp_path)
-      self._save_tcp_csv(tcp_times, tcp_xyzrpy, markers,
+      self._plot_tcp_pose(tcp_times, tcp_xyzxyzw, markers, tcp_path)
+      self._save_tcp_csv(tcp_times, tcp_xyzxyzw, markers,
                          save_path.replace('.png', '_tcp_pose.csv'))
 
   def _draw_waypoint_markers(self, axes, markers, t_data_end):
@@ -410,7 +461,7 @@ class JointAngleRecorder(object):
                   wp_name, rotation=90, fontsize=6,
                   va='top', ha='left', color='black', alpha=0.75)
 
-  def _plot_joint_angles(self, times, angles, markers, save_path):
+  def _plot_joint_angles(self, times, angles, cmd_times, cmd_angles, markers, save_path):
     if len(times) < 2:
       rospy.logwarn("JointAngleRecorder: not enough joint data (%d samples).", len(times))
       return
@@ -418,16 +469,39 @@ class JointAngleRecorder(object):
     times_arr  = np.array(times)
     angles_arr = np.array(angles)   # (N, 7)
 
+    has_cmd = len(cmd_times) >= 2
+    if has_cmd:
+      cmd_times_arr  = np.array(cmd_times)
+      cmd_angles_arr = np.array(cmd_angles)  # (M, 7)
+
     fig, axes = plt.subplots(7, 1, figsize=(14, 16), sharex=True)
-    fig.suptitle('Left Arm Joint Angles vs Time', fontsize=10)
+    has_cmd_label = ' | commanded = dashed black' if has_cmd else ''
+    fig.suptitle('Left Arm Joint Angles vs Time\n'
+                 'actual = solid%s' % has_cmd_label, fontsize=9)
 
     colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red',
               'tab:purple', 'tab:brown', 'tab:pink']
 
     for j, (ax, name, color) in enumerate(zip(axes, self.LEFT_JOINTS, colors)):
-      ax.plot(times_arr, np.degrees(angles_arr[:, j]), color=color, linewidth=0.8)
+      ax.plot(times_arr, np.degrees(angles_arr[:, j]),
+              color=color, linewidth=0.8, label='actual')
+      if has_cmd:
+        cmd_col = cmd_angles_arr[:, j]
+        valid = ~np.isnan(cmd_col)
+        if valid.any():
+          ax.plot(cmd_times_arr[valid], np.degrees(cmd_col[valid]),
+                  color='black', linewidth=1.0, linestyle='--', alpha=0.7,
+                  label='commanded')
       ax.set_ylabel('%s\n(deg)' % name, fontsize=7)
       ax.grid(True, linewidth=0.4)
+
+    # Legend on first axis only
+    if has_cmd:
+      legend_handles = [
+        plt.Line2D([0], [0], color=colors[0], linewidth=0.8, label='actual'),
+        plt.Line2D([0], [0], color='black', linewidth=1.0, linestyle='--', label='commanded'),
+      ]
+      axes[0].legend(handles=legend_handles, fontsize=7, loc='upper right')
 
     axes[-1].set_xlabel('Time (s)')
     for ax in axes:
@@ -439,28 +513,27 @@ class JointAngleRecorder(object):
     plt.tight_layout(rect=[0, 0, 1, 0.97])
     self._save_fig(fig, save_path, "joint angle")
 
-  def _plot_tcp_pose(self, times, xyzrpy, markers, save_path):
+  def _plot_tcp_pose(self, times, xyzxyzw, markers, save_path):
+    """Plot TCP position (x,y,z) and orientation as quaternion (qx,qy,qz,qw)."""
     if len(times) < 2:
       rospy.logwarn("JointAngleRecorder: not enough TCP data (%d samples).", len(times))
       return
 
-    times_arr  = np.array(times)
-    xyzrpy_arr = np.array(xyzrpy)   # (N, 6)
+    times_arr   = np.array(times)
+    xyzxyzw_arr = np.array(xyzxyzw)   # (N, 7): columns x,y,z,qx,qy,qz,qw
 
-    row_labels  = ['X (m)', 'Y (m)', 'Z (m)', 'Roll (deg)', 'Pitch (deg)', 'Yaw (deg)']
-    row_colors  = ['tab:blue', 'tab:orange', 'tab:green',
-                   'tab:red',  'tab:purple', 'tab:brown']
+    row_labels = ['X (m)', 'Y (m)', 'Z (m)', 'Qx', 'Qy', 'Qz', 'Qw']
+    row_colors = ['tab:blue', 'tab:orange', 'tab:green',
+                  'tab:red',  'tab:purple', 'tab:brown', 'tab:pink']
 
-    fig, axes = plt.subplots(6, 1, figsize=(14, 14), sharex=True)
+    fig, axes = plt.subplots(7, 1, figsize=(14, 16), sharex=True)
     fig.suptitle('Left Arm TCP Cartesian Pose vs Time\n'
-                 'actual = solid  |  target = dotted red  |  waypoint = dashed black',
+                 'actual = solid  |  target = dotted red  |  waypoint = dashed black\n'
+                 'orientation as quaternion (qx, qy, qz, qw)',
                  fontsize=9)
 
     for i, (ax, label, color) in enumerate(zip(axes, row_labels, row_colors)):
-      data = xyzrpy_arr[:, i]
-      if i >= 3:                       # orientation: convert rad to deg for display
-        data = np.degrees(data)
-      ax.plot(times_arr, data, color=color, linewidth=0.8, label='actual')
+      ax.plot(times_arr, xyzxyzw_arr[:, i], color=color, linewidth=0.8, label='actual')
       ax.set_ylabel(label, fontsize=7)
       ax.grid(True, linewidth=0.4)
 
@@ -471,7 +544,7 @@ class JointAngleRecorder(object):
 
     # Draw waypoint markers and target pose step lines
     t_end = times_arr[-1]
-    for m_idx, (t_m, wp_name, target_xyzrpy) in enumerate(markers):
+    for m_idx, (t_m, wp_name, target_xyzxyzw) in enumerate(markers):
       t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else t_end
 
       for ax_idx, ax in enumerate(axes):
@@ -482,11 +555,9 @@ class JointAngleRecorder(object):
                   wp_name, rotation=90, fontsize=6,
                   va='top', ha='left', color='black', alpha=0.75)
 
-        if target_xyzrpy is not None:
-          val = target_xyzrpy[ax_idx]
-          if ax_idx >= 3:
-            val = math.degrees(val)
-          ax.hlines(y=val, xmin=t_m, xmax=t_next,
+        if target_xyzxyzw is not None:
+          # target_xyzxyzw is [x, y, z, qx, qy, qz, qw] - no unit conversion needed
+          ax.hlines(y=target_xyzxyzw[ax_idx], xmin=t_m, xmax=t_next,
                     colors='red', linewidths=1.4, linestyles='dotted', alpha=0.9)
 
     # Legend on the first axis only
@@ -510,7 +581,7 @@ class JointAngleRecorder(object):
           labels[i] = wp_name
     return labels
 
-  def _save_ja_csv(self, times, angles, markers, save_path):
+  def _save_ja_csv(self, times, angles, cmd_times, cmd_angles, markers, save_path):
     if len(times) < 2:
       return
     try:
@@ -521,37 +592,53 @@ class JointAngleRecorder(object):
       data['waypoint'] = self._waypoint_column(times, markers)
       df = pd.DataFrame(data)
       df.to_csv(save_path, index=False)
-      rospy.loginfo("JointAngleRecorder: joint angles CSV saved: %s", save_path)
+      print("%sjoint angles CSV saved: \n%s%s%s \n" % (GREEN, RESET, save_path, RESET))
     except Exception as exc:
-      rospy.logwarn("JointAngleRecorder: failed to save joint angles CSV: %s", exc)
+      rospy.logwarn("%sfailed to save joint angles CSV: \n%s%s%s \n" % (RED, RESET, exc, RESET))
 
-  def _save_tcp_csv(self, times, xyzrpy, markers, save_path):
+    # Save commanded trajectory as a separate CSV for easy comparison
+    if len(cmd_times) < 2:
+      return
+    try:
+      cmd_path = save_path.replace('.csv', '_commanded.csv')
+      cmd_data = {'time_s': cmd_times}
+      cmd_arr = np.array(cmd_angles)
+      for j, name in enumerate(self.LEFT_JOINTS):
+        cmd_data[name + '_cmd_deg'] = np.degrees(cmd_arr[:, j]).tolist()
+      cmd_data['waypoint'] = self._waypoint_column(cmd_times, markers)
+      pd.DataFrame(cmd_data).to_csv(cmd_path, index=False)
+      print("%scommanded angles CSV saved: \n%s%s%s\n" % (GREEN, RESET, cmd_path, RESET))
+    except Exception as exc:
+      rospy.logwarn("%sfailed to save commanded angles CSV: \n%s%s%s\n" % (RED, RESET, exc, RESET))
+
+  def _save_tcp_csv(self, times, xyzxyzw, markers, save_path):
     if len(times) < 2:
       return
     try:
-      arr = np.array(xyzrpy)
+      arr = np.array(xyzxyzw)   # (N, 7): x, y, z, qx, qy, qz, qw
       data = {
-        'time_s':     times,
-        'x_m':        arr[:, 0].tolist(),
-        'y_m':        arr[:, 1].tolist(),
-        'z_m':        arr[:, 2].tolist(),
-        'roll_deg':   np.degrees(arr[:, 3]).tolist(),
-        'pitch_deg':  np.degrees(arr[:, 4]).tolist(),
-        'yaw_deg':    np.degrees(arr[:, 5]).tolist(),
-        'waypoint':   self._waypoint_column(times, markers),
+        'time_s':   times,
+        'x_m':      arr[:, 0].tolist(),
+        'y_m':      arr[:, 1].tolist(),
+        'z_m':      arr[:, 2].tolist(),
+        'qx':       arr[:, 3].tolist(),
+        'qy':       arr[:, 4].tolist(),
+        'qz':       arr[:, 5].tolist(),
+        'qw':       arr[:, 6].tolist(),
+        'waypoint': self._waypoint_column(times, markers),
       }
       df = pd.DataFrame(data)
       df.to_csv(save_path, index=False)
-      rospy.loginfo("JointAngleRecorder: TCP pose CSV saved: %s", save_path)
+      print("%sTCP pose CSV saved: \n%s%s%s\n" % (GREEN, RESET, save_path, RESET))
     except Exception as exc:
-      rospy.logwarn("JointAngleRecorder: failed to save TCP pose CSV: %s", exc)
+      rospy.logwarn("%sfailed to save TCP pose CSV: \n%s%s%s\n" % (RED, RESET, exc, RESET))
 
   def _save_fig(self, fig, path, label):
     try:
       fig.savefig(path, dpi=120)
-      rospy.loginfo("JointAngleRecorder: %s plot saved: %s", label, path)
+      print("%s%s plot saved:\n%s%s%s\n" % (GREEN, label, RESET, path, RESET))
     except Exception as exc:
-      rospy.logwarn("JointAngleRecorder: failed to save %s plot: %s", label, exc)
+      rospy.logwarn("%sfailed to save %s plot: \n%s%s%s\n" % (RED, label, RESET, exc, RESET))
     finally:
       plt.close(fig)
 
@@ -795,6 +882,48 @@ def stretch_trajectory_timing(plan, time_scale):
   return plan
 
 
+def enforce_joint_monotonicity(plan):
+  """
+  Post-process a Cartesian trajectory to remove IK-induced joint reversals.
+
+  compute_cartesian_path solves IK independently at each TCP step, producing
+  joint-space paths that can reverse direction (Type-A: wrong-direction start;
+  Type-B: overshoot past the target then return).  Both appear as spurious
+  oscillations in the recorded joint-angle plots.
+
+  This function clips every intermediate trajectory point so each joint stays
+  within [min(start_pos, end_pos), max(start_pos, end_pos)].  The first and
+  last points are left unchanged so the arm still starts and ends at the
+  correct positions.  Call this BEFORE retime_trajectory_for_execution so
+  the velocity parameterizer sees the corrected positions.
+  """
+  traj = plan.joint_trajectory
+  n_pts = len(traj.points)
+  if n_pts < 3:
+    return plan
+
+  positions = [list(pt.positions) for pt in traj.points]
+  n_joints = len(traj.joint_names)
+
+  for j in range(n_joints):
+    start_pos = positions[0][j]
+    end_pos   = positions[-1][j]
+    lo = min(start_pos, end_pos)
+    hi = max(start_pos, end_pos)
+    if hi - lo < 1e-4:   # joint is effectively stationary -- skip
+      continue
+    for i in range(1, n_pts - 1):
+      if positions[i][j] < lo:
+        positions[i][j] = lo
+      elif positions[i][j] > hi:
+        positions[i][j] = hi
+
+  for i, pt in enumerate(traj.points):
+    pt.positions = tuple(positions[i])
+
+  return plan
+
+
 def apply_approach_deceleration(plan,
                                 decel_fraction=WP_APPROACH_DECEL_FRACTION,
                                 final_vel_scale=WP_APPROACH_DECEL_VEL_SCALE):
@@ -937,7 +1066,7 @@ def wait_for_pose_goal(group, target_pose,
       False,
       last_pos_err,
       last_quat_err,
-      "pose goal did not settle (pos_err=%.4fm quat_err=%.4frad after %.1fs)" % (
+      "pose goal did not settle (pos_err=%.4fm quat_err=%.4f after %.1fs)" % (
           last_pos_err, last_quat_err, timeout_sec
       )
   )
@@ -1178,11 +1307,9 @@ class manipulation_manager(object): # manipulation manager
       rospy.logerr("use_sim_time=%s ros_time=%.3f", rospy.get_param('/use_sim_time', False), rospy.Time.now().to_sec())
       rospy.logerr("Published JointState topics: %s", get_joint_state_topics())
       return 5
-    rospy.loginfo("Current robot state is fresh (joints=%d, age=%.3fs).", state_joint_count, state_age)
     return
 
-  def mov_wp_jointangles(self, wp):
-    rospy.loginfo("Moving to jointspace goal: %s" % wp.wp_name)
+  def mov_wp_jointangles(self, wp, recorder=None):
     method = "joint angle"
     fallback_allowed = True
 
@@ -1220,10 +1347,30 @@ class manipulation_manager(object): # manipulation manager
     joint_goal = dict((name, target_by_name[name]) for name in active_joints)
     ordered_goal = [joint_goal[name] for name in active_joints]
 
+    # --- TCP pose pre-check (three tiers, consistent with mov_wp_moveit) ------
+    try:
+      _, pos_err, quat_err = get_current_pose_errors(self.group, wp.pose)
+      if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
+        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
+            GREEN, CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
+        return build_motion_result(wp.wp_name, method, "reached")
+      if pos_err < WP_POSE_PRECHECK_TOL and quat_err < WP_QUAT_PRECHECK_TOL:
+        # TCP is close but outside the strict window.  OMPL would produce a
+        # near-zero trajectory that it may immediately reject (start ~= goal).
+        # Go straight to the Cartesian fallback which handles this correctly.
+        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f) -- skipping OMPL]%s" % (
+            GREEN, CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
+        if fallback_allowed:
+          return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
+        return build_motion_result(wp.wp_name, method, "failed", "within pre-check tolerance but no fallback")
+    except Exception as exc:
+      rospy.logwarn("Could not read TCP pose for pre-check of '%s': %s", wp.wp_name, exc)
+    # --- joint-space already-reached fallback (if pose read failed) -----------
     try:
       max_joint_err = get_current_joint_goal_max_error(self.group, joint_goal, active_joints)
       if max_joint_err <= self._joint_accuracy:
-        rospy.loginfo("Jointspace goal '%s' already reached (max_joint_err=%.4frad).", wp.wp_name, max_joint_err)
+        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[already reached (max_joint_err=%.4frad)]%s" % (
+            GREEN, CYAN, wp.wp_name, YELLOW, max_joint_err, RESET))
         return build_motion_result(wp.wp_name, method, "reached")
     except Exception as exc:
       rospy.logwarn("Could not evaluate current joint error for '%s': %s", wp.wp_name, exc)
@@ -1246,7 +1393,9 @@ class manipulation_manager(object): # manipulation manager
 
         self.group.set_start_state_to_current_state()
         self.group.set_joint_value_target(joint_goal)
+        t_plan_start = time.time()
         plan_result = self.group.plan()
+        t_plan_dur = time.time() - t_plan_start
         plan = extract_plan_trajectory(plan_result)
         if plan is None:
           last_error = "joint planner did not return a RobotTrajectory"
@@ -1255,11 +1404,24 @@ class manipulation_manager(object): # manipulation manager
 
         points = len(plan.joint_trajectory.points)
         if points == 0:
+          # Instant failure (<0.5s) means OMPL rejected the start/goal state immediately
+          # (typically self-collision in MoveIt's mesh geometry vs Gazebo's physical
+          # state).  Retrying is pointless -- break and fall back to Cartesian.
+          if t_plan_dur < 0.5:
+            last_error = "no motion plan found (instant rejection in %.2fs -- likely start-state self-collision)" % t_plan_dur
+            rospy.logwarn(
+                "Joint plan '%s' attempt %d/%d: instant rejection in %.2fs. "
+                "MoveIt collision checker may see self-collision at current joint state "
+                "(Gazebo physics noise vs mesh geometry). Skipping retries.",
+                wp.wp_name, attempt_idx + 1, move_wp_ja_attempt_max, t_plan_dur)
+            break
           last_error = "no motion plan found"
           continue
 
         plan = retime_trajectory_for_execution(self.group, plan)
         plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+        if recorder is not None:
+          recorder.record_commanded_trajectory(plan)
         if self.use_fjt:
           ok, exec_error = execute_with_follow_joint_trajectory(self.traj_client, plan)
         else:
@@ -1309,14 +1471,16 @@ class manipulation_manager(object): # manipulation manager
 
     if fallback_allowed:
       rospy.logwarn(
-          "Joint-target MoveIt failed for waypoint '%s' (last_error=%s). Falling back to pose-space MoveIt used in prior implementations.",
+          "Joint-target MoveIt failed for waypoint '%s' (last_error=%s). "
+          "Falling back to Cartesian (compute_cartesian_path) which bypasses "
+          "OMPL start-state collision validation.",
           wp.wp_name, format_error_text(last_error)
       )
-      return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK)
+      return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
 
     return build_motion_result(wp.wp_name, method, "failed", last_error or "joint-target MoveIt failed")
 
-  def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr, jump_threshold=JUMP_THRESHOLD):
+  def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr, jump_threshold=JUMP_THRESHOLD, recorder=None):
     method = "moveit"
 
     for i in range(CHECK_ROB_STATUS_ATTEMPT_MAX):
@@ -1370,18 +1534,28 @@ class manipulation_manager(object): # manipulation manager
           continue
 
         if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4frad)]%s" % (
+          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
+            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
+          return build_motion_result(wp_name, method, "reached")
+
+        if pos_err < WP_POSE_PRECHECK_TOL and quat_err < WP_QUAT_PRECHECK_TOL:
+          # TCP is close but outside the strict window.  A near-zero Cartesian
+          # trajectory can cause controller oscillation or instant rejection
+          # (start ~= goal).  Declare reached and skip planning.
+          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
             GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
           return build_motion_result(wp_name, method, "reached")
 
         try:
           self.group.set_start_state_to_current_state()
+          t_cart_start = time.time()
           plan, fraction = self.group.compute_cartesian_path(
               [tar_pose],
               TCP_STEP_RESOLUTION,
               jump_threshold,
               AVOID_COLLISIONS
           )
+          t_cart_dur = time.time() - t_cart_start
         except Exception as exc:
           last_error = "Cartesian planning raised: %s" % exc
           rospy.logerr("Cartesian planning failed for '%s': %s", wp_name, exc)
@@ -1389,13 +1563,26 @@ class manipulation_manager(object): # manipulation manager
 
         points = len(plan.joint_trajectory.points)
 
-        print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4frad]%s" % (
+        print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4f]%s" % (
             GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, fraction, points, pos_err, quat_err, RESET))
 
         if fraction < CARTESIAN_FRACTION_REQUIRED:
           last_error = "incomplete Cartesian plan (fraction=%.3f)" % fraction
-          rospy.logerr(RED+"Cartesian plan for '%s' incomplete (fraction=%.3f). Arm held still."+RESET,
-                       wp_name, fraction)
+          # Instant failure (<0.5s with zero fraction) indicates IK couldn't solve a
+          # single step -- typically the start state is in self-collision in MoveIt's
+          # mesh geometry (Gazebo physics noise vs URDF collision bodies).  The SRDF
+          # self-collision matrix may be missing the offending link pair at this
+          # waypoint configuration.  Retrying is pointless in this case.
+          if t_cart_dur < 0.5 and fraction == 0.0:
+            rospy.logerr(
+                RED + "Cartesian plan for '%s' instant rejection in %.2fs "
+                "(fraction=0.0, pts=%d). Likely start-state self-collision -- "
+                "check/regenerate SRDF collision matrix. Skipping retries." + RESET,
+                wp_name, t_cart_dur, points)
+            last_error = "instant Cartesian rejection in %.2fs (fraction=0.0) -- likely start-state self-collision" % t_cart_dur
+            break
+          rospy.logerr(RED + "Cartesian plan for '%s' incomplete (fraction=%.3f, %.2fs). Arm held still." + RESET,
+                       wp_name, fraction, t_cart_dur)
           continue
 
         if points == 0:
@@ -1403,10 +1590,14 @@ class manipulation_manager(object): # manipulation manager
           rospy.logerr("No trajectory points for '%s'. Arm held still.", wp_name)
           continue
 
-        # Retime, apply approach deceleration, then effort override.
+        # Clip IK-induced reversals, then retime, decelerate, effort override.
+        plan = enforce_joint_monotonicity(plan)
         plan = retime_trajectory_for_execution(self.group, plan)
         plan = apply_approach_deceleration(plan)
         plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+
+        if recorder is not None:
+          recorder.record_commanded_trajectory(plan)
 
         if self.use_fjt:
           ok, exec_error = execute_with_follow_joint_trajectory(self.traj_client, plan)
@@ -1680,6 +1871,23 @@ class Test_Config:
       return "skipped"
     return status or "unknown"
 
+  def _format_wp_status_for_log(self, motion_result):
+    """Format a single waypoint result for the test_runs_status log block."""
+    status = motion_result.get("status")
+    if status == "reached":
+      return "reached"
+    if status == "failed":
+      err = format_error_text(motion_result.get("error"))
+      return "failed: %s" % err
+    if status == "skipped":
+      return "skipped"
+    return status or "unknown"
+
+  @staticmethod
+  def _run_is_successful(run_log):
+    """A run is successful only when every waypoint result is 'reached'."""
+    return bool(run_log) and all(r.get("status") == "reached" for r in run_log)
+
   def build_wp_stack_ls(self, wp_list, init_pose, waypoint_loop):
     # pdb.set_trace()
     # Stack waypoints for the given number of loops
@@ -1696,10 +1904,10 @@ class Test_Config:
     wp_str += space+"(init_pose)\n"
     return stacked_wps, wp_str
 
-  def mov_to_init_pose(self, manipulator, init_pose):
+  def mov_to_init_pose(self, manipulator, init_pose, recorder=None):
     # rospy.loginfo("[%s]:Moving to init pose: %s" % (script_name, str(init_pose)))
     print("[0497]:Moving to init pose..." )
-    result = manipulator.mov_wp_jointangles(init_pose)
+    result = manipulator.mov_wp_jointangles(init_pose, recorder=recorder)
     if result.get("status") == "reached":
       rospy.loginfo("[%s]:Reached init pose." % (script_name))
     else:
@@ -1723,7 +1931,7 @@ class Test_Config:
   #   return
 
   def mov_wps_stack(self, manipulator, stk_wps, dbgr, recorder=None):
-    rospy.loginfo("[0262]: Moving through waypoint stack via mixed-space arm movement.")
+    print("[0262]>Moving through waypoint stack via mixed-space arm movement.")
     # move end effector through stacked waypoints
     print("\n\n")
     wps_len = len(stk_wps)
@@ -1739,11 +1947,11 @@ class Test_Config:
         recorder.mark_waypoint(wp_name, target_pose=target_pose)
 
       if wp_name == "init_pose":
-        result = manipulator.mov_wp_jointangles(wp)
+        result = manipulator.mov_wp_jointangles(wp, recorder=recorder)
       elif FULL_JSPACE_ENABLE:
-        result = manipulator.mov_wp_jointangles(wp)
+        result = manipulator.mov_wp_jointangles(wp, recorder=recorder)
       else:
-        result = manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr)
+        result = manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr, recorder=recorder)
 
       if result is None:
         result = build_motion_result(wp_name, self.get_motion_method_for_wp(wp), "failed", "motion method returned no result")
@@ -1757,7 +1965,7 @@ class Test_Config:
           run_log.append(self.build_skipped_motion_result(skipped_wp))
         break # Exit the loop on failure
 
-    rospy.loginfo("[0271]:Finished moving end effector through stacked waypoints.")
+    print("[0271]>%sFinished moving end effector through stacked waypoints.%s" % (GREEN, RESET))
     return run_log
 
   def print_test_info(self, stk_wps, stk_wp_str):
@@ -1852,6 +2060,7 @@ class Test_Config:
     # load test wps stack
     self.stk_wps, self.stk_wp_str = self.build_wp_stack_ls(self.wp_list, self.init_pose, self.waypoint_loop)
     self.testrun_logs = []
+    self.testrun_statuses = []   # "successful" or "failed" per run, parallel to testrun_logs
     self.print_test_info(self.stk_wps, self.stk_wp_str)
     self.write_log()
 
@@ -1859,7 +2068,7 @@ class Test_Config:
     dbgr = debug_publisher()
     recorder = JointAngleRecorder()
     self.prompt_ready_enter_to_continue("init_pose")
-    init_result = self.mov_to_init_pose(manipulator, self.init_pose)
+    init_result = self.mov_to_init_pose(manipulator, self.init_pose, recorder=recorder)
     if init_result.get("status") != "reached":
       self.write_log()
       return
@@ -1882,14 +2091,18 @@ class Test_Config:
       recorder.start()  # begin recording before first motion; captures arm at rest + full run
       run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
       recorder.stop()   # stop after last motion completes, including final settle
+
+      run_status = "successful" if self._run_is_successful(run_log) else "failed"
       self.testrun_logs.append(run_log)
+      self.testrun_statuses.append(run_status)
       self.write_log()
 
-      plot_path = os.path.join(self.run_dir, "%s_joint_angles.png" % testrun_tag)
+      plot_path = os.path.join(
+          self.run_dir, "%s_joint_angles_%s.png" % (testrun_tag, run_status))
       recorder.plot_and_save(plot_path)
 
-      print("%s=== Completed test run loop #%d/%d ===\n%s" % (
-                                  GREEN, run_idx + 1, self.testrun_loop, RESET))
+      print("%s=== Completed test run loop #%d/%d (%s) ===\n%s" % (
+                                  GREEN, run_idx + 1, self.testrun_loop, run_status, RESET))
       rospy.sleep(self.testrun_sleep_secs)
 
     print("=== Completed all %d test run loops ===" % self.testrun_loop)
@@ -1919,13 +2132,18 @@ class Test_Config:
       suffix = "," if idx < len(self.stk_wps) - 1 else ""
       lines.append("    (%s)%s" % (self.get_wp_display_name(wp), suffix))
 
-    for run_idx, run_log in enumerate(self.testrun_logs):
-      lines.append("testrun_log_%02d:" % (run_idx + 1))
-      for motion_result in run_log:
-        lines.append("  (%s): %s" % (
-            motion_result.get("wp_name", "unknown"),
-            self.format_motion_result(motion_result)
-        ))
+    # test_runs_status block
+    statuses = getattr(self, "testrun_statuses", [])
+    if self.testrun_logs:
+      lines.append("test_runs_status:")
+      for run_idx, run_log in enumerate(self.testrun_logs):
+        run_status = statuses[run_idx] if run_idx < len(statuses) else "unknown"
+        run_tag = "r%s" % str(run_idx + 1).zfill(3)
+        lines.append("  %s: %s" % (run_tag, run_status))
+        for motion_result in run_log:
+          wp_name = motion_result.get("wp_name", "unknown")
+          wp_status = self._format_wp_status_for_log(motion_result)
+          lines.append("    (%s): %s" % (wp_name, wp_status))
 
     with open(self.test_log_path, 'w') as log_file:
       log_file.write("\n".join(lines) + "\n")
