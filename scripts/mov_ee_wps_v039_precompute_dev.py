@@ -131,6 +131,7 @@ CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS = 0.5
 
 # ---- local test_config / enable to overwrite
 USE_LOCAL_CONFIG_SELECT = False
+USE_LOCAL_TESTRUN_LOOP = True   # when True, ignores YAML testrun_loop and uses TESTRUN_LOOP below
 QUAL_TEST_EN = False
 TEST_LEN = 1
 WAYPOINT_LOOP = 2
@@ -149,7 +150,7 @@ WP_QUAT_PRECHECK_TOL = 0.10  # q  (~2x strict)
 USE_LOCAL_CONFIG_SELECT = False
 # USE_TEST_CONFIG_WP_SETTINGS_ENABLED = True
 TESTRUN_SLEEP_SECS = 2.0 # seconds
-WP_SLEEP_SECS  = 0.5 # seconds   self.waypoint_sleep_secs
+WP_SLEEP_SECS = 0.5 # seconds   self.waypoint_sleep_secs
 
 
 ## --- enable local overwrites
@@ -189,6 +190,10 @@ STATE_MAX_AGE = 1.0       # seconds (ROS time)
 STATE_MAX_FUTURE_SKEW = 0.25  # seconds
 MOVE_GROUP_PLANNING_TIME = 10.0 # secs
 MOVE_GROUP_PLANNING_ATTEMPTS = 5
+# Precomputation uses longer planning time / more attempts for smoother trajectories;
+# these override the online defaults only inside precompute_wp_trajectories().
+PRECOMPUTE_PLANNING_TIME_SECS = 30.0
+PRECOMPUTE_PLANNING_ATTEMPTS  = 15
 JOINT_STATES_TOPIC = '/robot/joint_states'
 LEFT_FJT_ACTION_NS = '/robot/limb/left/follow_joint_trajectory'
 FJT_SERVER_WAIT_TIMEOUT = 5.0
@@ -850,6 +855,19 @@ def format_error_text(message):
   return text if text else "unknown error"
 
 
+def _fmt(v):
+  """Format a float to 2 significant figures, or 'NA' if None / NaN."""
+  try:
+    if v is None:
+      return 'NA'
+    f = float(v)
+    if math.isnan(f) or math.isinf(f):
+      return 'NA'
+    return '%.2g' % f
+  except Exception:
+    return 'NA'
+
+
 def build_motion_result(wp_name, method, status, error=None):
   return {
       "wp_name": wp_name,
@@ -1336,7 +1354,7 @@ class manipulation_manager(object): # manipulation manager
       return 5
     return
 
-  def mov_wp_jointangles(self, wp, recorder=None):
+  def mov_wp_jointangles(self, wp, stk_len=1, wp_idx=0, recorder=None):
     method = "joint angle"
     fallback_allowed = True
 
@@ -1378,17 +1396,17 @@ class manipulation_manager(object): # manipulation manager
     try:
       _, pos_err, quat_err = get_current_pose_errors(self.group, wp.pose)
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
-            GREEN, CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
+        print("[1386]>%s[wp/stk:%s/%s]>%s[%s:reached via %s]>%s[pos_err=%sm quat_err=%s]%s" % (
+            GREEN, str(wp_idx + 1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, method, YELLOW, _fmt(pos_err), _fmt(quat_err), RESET))
         return build_motion_result(wp.wp_name, method, "reached")
       if pos_err < WP_POSE_PRECHECK_TOL and quat_err < WP_QUAT_PRECHECK_TOL:
         # TCP is close but outside the strict window.  OMPL would produce a
         # near-zero trajectory that it may immediately reject (start ~= goal).
         # Go straight to the Cartesian fallback which handles this correctly.
-        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f) -- skipping OMPL]%s" % (
-            GREEN, CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
+        print("[1393]>%s[wp/stk:%s/%s]>%s[%s:pre-check -- skipping OMPL]>%s[pos_err=%sm quat_err=%s]%s" % (
+            GREEN, str(wp_idx + 1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, YELLOW, _fmt(pos_err), _fmt(quat_err), RESET))
         if fallback_allowed:
-          return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
+          return self.mov_wp_moveit(wp, stk_len, wp_idx, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
         return build_motion_result(wp.wp_name, method, "failed", "within pre-check tolerance but no fallback")
     except Exception as exc:
       rospy.logwarn("Could not read TCP pose for pre-check of '%s': %s", wp.wp_name, exc)
@@ -1396,8 +1414,8 @@ class manipulation_manager(object): # manipulation manager
     try:
       max_joint_err = get_current_joint_goal_max_error(self.group, joint_goal, active_joints)
       if max_joint_err <= self._joint_accuracy:
-        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[already reached (max_joint_err=%.4frad)]%s" % (
-            GREEN, CYAN, wp.wp_name, YELLOW, max_joint_err, RESET))
+        print("[1404]>%s[wp/stk:%s/%s]>%s[%s:reached via %s]>%s[max_joint_err=%s rad]%s" % (
+            GREEN, str(wp_idx + 1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, method, YELLOW, _fmt(max_joint_err), RESET))
         return build_motion_result(wp.wp_name, method, "reached")
     except Exception as exc:
       rospy.logwarn("Could not evaluate current joint error for '%s': %s", wp.wp_name, exc)
@@ -1447,6 +1465,16 @@ class manipulation_manager(object): # manipulation manager
 
         plan = retime_trajectory_for_execution(self.group, plan)
         plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+
+        # Line 1: planning result, printed before execution.
+        try:
+          _, pre_pos_err, pre_quat_err = get_current_pose_errors(self.group, wp.pose)
+        except Exception:
+          pre_pos_err, pre_quat_err = float('nan'), float('nan')
+        print("[1461]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=NA pts=%d pos_err=%sm quat_err=%s]%s" % (
+            GREEN, str(wp_idx + 1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, str(attempt_idx + 1), str(move_wp_ja_attempt_max),
+            YELLOW, points, _fmt(pre_pos_err), _fmt(pre_quat_err), RESET))
+
         if recorder is not None:
           recorder.record_commanded_trajectory(plan)
         if self.use_fjt:
@@ -1465,6 +1493,14 @@ class manipulation_manager(object): # manipulation manager
         )
         if settled:
           rospy.sleep(WP_SLEEP_SECS)
+          # Line 2: post-settle result.
+          try:
+            _, post_pos_err, post_quat_err = get_current_pose_errors(self.group, wp.pose)
+          except Exception:
+            post_pos_err, post_quat_err = float('nan'), float('nan')
+          print("[1488]>%s[wp/stk:%s/%s]>%s[%s:reached via %s]>%s[frac=NA pts=%d pos_err=%sm quat_err=%s]%s" % (
+              GREEN, str(wp_idx + 1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, method,
+              YELLOW, points, _fmt(post_pos_err), _fmt(post_quat_err), RESET))
           return build_motion_result(wp.wp_name, method, "reached")
 
         last_error = wait_error or (
@@ -1503,7 +1539,7 @@ class manipulation_manager(object): # manipulation manager
           "OMPL start-state collision validation.",
           wp.wp_name, format_error_text(last_error)
       )
-      return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
+      return self.mov_wp_moveit(wp, stk_len, wp_idx, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
 
     return build_motion_result(wp.wp_name, method, "failed", last_error or "joint-target MoveIt failed")
 
@@ -1561,16 +1597,16 @@ class manipulation_manager(object): # manipulation manager
           continue
 
         if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
-            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
+          print("[1587]>%s[wp/stk:%s/%s]>%s[%s:reached via %s]>%s[pos_err=%sm quat_err=%s]%s" % (
+            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, method, YELLOW, _fmt(pos_err), _fmt(quat_err), RESET))
           return build_motion_result(wp_name, method, "reached")
 
         if pos_err < WP_POSE_PRECHECK_TOL and quat_err < WP_QUAT_PRECHECK_TOL:
           # TCP is close but outside the strict window.  A near-zero Cartesian
           # trajectory can cause controller oscillation or instant rejection
           # (start ~= goal).  Declare reached and skip planning.
-          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
-            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
+          print("[1595]>%s[wp/stk:%s/%s]>%s[%s:pre-check -- reached via %s]>%s[pos_err=%sm quat_err=%s]%s" % (
+            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, method, YELLOW, _fmt(pos_err), _fmt(quat_err), RESET))
           return build_motion_result(wp_name, method, "reached")
 
         try:
@@ -1590,8 +1626,8 @@ class manipulation_manager(object): # manipulation manager
 
         points = len(plan.joint_trajectory.points)
 
-        print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4f]%s" % (
-            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, fraction, points, pos_err, quat_err, RESET))
+        print("[1616]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%s pts=%d pos_err=%sm quat_err=%s]%s" % (
+            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, _fmt(fraction), points, _fmt(pos_err), _fmt(quat_err), RESET))
 
         if fraction < CARTESIAN_FRACTION_REQUIRED:
           last_error = "incomplete Cartesian plan (fraction=%.3f)" % fraction
@@ -1644,6 +1680,10 @@ class manipulation_manager(object): # manipulation manager
         )
         if settled:
           rospy.sleep(WP_SLEEP_SECS)
+          # Line 2: post-settle result with same frac/pts as Line 1.
+          print("[1671]>%s[wp/stk:%s/%s]>%s[%s:reached via %s]>%s[frac=%s pts=%d pos_err=%sm quat_err=%s]%s" % (
+              GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, method,
+              YELLOW, _fmt(fraction), points, _fmt(pos_err), _fmt(quat_err), RESET))
           return build_motion_result(wp_name, method, "reached")
 
         last_error = wait_error or (
@@ -1685,71 +1725,159 @@ class manipulation_manager(object): # manipulation manager
 
   def precompute_wp_trajectories(self, wp_stack):
     """
-    Plan every waypoint transition upfront using joint-space OMPL.
-    Each plan's start state is the kinematic end of the previous plan - never
-    the noisy physical arm state - so OMPL's collision checker never sees the
-    Gazebo-noise-induced self-collision that causes instant rejections at runtime.
+    Plan every waypoint transition upfront using joint-space OMPL with extended
+    planning time and collision avoidance for smooth, safe trajectories.
 
-    Call this once after the arm has reached init_pose.  The first plan uses
-    the current physical state (arm is at init, so it is clean).
+    Seed strategy:
+      - wp_stack[1] (first waypoint after init): start state = current physical
+        arm state (arm is at init_pose), goal = sim joint angles from CSV.
+      - wp_stack[i] i>1: start state = kinematic end of the previous plan so
+        OMPL chains transitions without touching the noisy physical state.
 
     Returns (plans, error_msg).
-      plans  -- list of (wp_name, retimed_plan) in wp_stack[1:] order, or None on failure.
-      error_msg -- None on success, string description on failure.
+      plans     -- list of (wp_name, retimed_plan) aligned with wp_stack[1:],
+                   or None on failure.
+      error_msg -- None on success, string on failure.
     """
     plans = []
     n = len(wp_stack)
-    rospy.loginfo("Precomputing %d joint-space trajectories...", n - 1)
+    rospy.loginfo(
+        "Precomputing %d joint-space trajectories "
+        "(planning_time=%.1fs, attempts=%d, avoid_collisions=%s)...",
+        n - 1, PRECOMPUTE_PLANNING_TIME_SECS, PRECOMPUTE_PLANNING_ATTEMPTS, True)
 
-    for i in range(1, n):
-      wp = wp_stack[i]
-      wp_name = getattr(wp, 'wp_name', str(wp))
+    # Snapshot the full robot joint state once so every start state we build
+    # covers ALL joints (right arm, torso, head, etc.).  A partial RobotState
+    # with only the 7 left-arm joints causes MoveIt to zero the unspecified
+    # joints, placing the right arm in collision and triggering instant rejection.
+    from moveit_msgs.msg import RobotState as _RS
+    _full_js_name = None
+    _full_js_pos  = None
+    try:
+      _fjs = rospy.wait_for_message(JOINT_STATES_TOPIC, JointState, timeout=3.0)
+      _full_js_name = list(_fjs.name)
+      _full_js_pos  = list(_fjs.position)
+      rospy.loginfo("Precompute: full joint-state snapshot (%d joints).", len(_full_js_name))
+    except Exception as _e_js:
+      rospy.logwarn(
+          "Precompute: could not read full joint state (%s). "
+          "Start states will be partial -- instant collision rejection may occur.", _e_js)
 
-      if i == 1:
-        self.group.set_start_state_to_current_state()
+    def _make_full_rs(joint_overrides):
+      """Full RobotState: snapshot joints patched with the supplied overrides."""
+      rs = _RS()
+      if _full_js_name is not None:
+        name_list = list(_full_js_name)
+        pos_list  = list(_full_js_pos)
+        vel_list  = [0.0] * len(pos_list)
+        for jname, jval in joint_overrides.items():
+          if jname in name_list:
+            idx = name_list.index(jname)
+            pos_list[idx] = float(jval)
+            vel_list[idx] = 0.0
+          else:
+            name_list.append(jname)
+            pos_list.append(float(jval))
+            vel_list.append(0.0)
+        rs.joint_state.name     = name_list
+        rs.joint_state.position = pos_list
+        rs.joint_state.velocity = vel_list
       else:
-        self.group.set_start_state(_robot_state_from_traj_end(plans[-1][1]))
+        rs.joint_state.name     = list(joint_overrides.keys())
+        rs.joint_state.position = [float(v) for v in joint_overrides.values()]
+        rs.joint_state.velocity = [0.0] * len(joint_overrides)
+      return rs
 
-      try:
-        target_by_name = dict(zip(wp.ja_labels, wp.ja_esw02))
-      except Exception:
-        target_by_name = dict(zip(jointangle_labels, wp.jointangles))
+    # Temporarily raise planning resources for better solution quality.
+    orig_planning_time = self.group.get_planning_time()
+    self.group.set_planning_time(PRECOMPUTE_PLANNING_TIME_SECS)
+    self.group.set_num_planning_attempts(PRECOMPUTE_PLANNING_ATTEMPTS)
 
-      active_joints = list(self.active_joints)
-      missing = [j for j in active_joints if j not in target_by_name]
-      if missing:
-        return None, "Waypoint '%s' missing joints: %s" % (wp_name, missing)
-      joint_goal = {j: target_by_name[j] for j in active_joints}
+    try:
+      for i in range(1, n):
+        wp = wp_stack[i]
+        wp_name = getattr(wp, 'wp_name', str(wp))
 
-      plan = None
-      last_error = None
-      for attempt in range(WP_MOVEIT_ATTEMPT_MAX):
+        # Seed: first waypoint starts from init_pose sim joint config;
+        # subsequent waypoints chain from the kinematic end of the previous plan.
+        # Both cases use the full robot state (all joints) so MoveIt's collision
+        # checker has a complete picture and does not zero unspecified joints.
+        if i == 1:
+          init_wp = wp_stack[0]
+          try:
+            init_by_name = dict(zip(init_wp.ja_labels, init_wp.ja_esw02))
+          except Exception:
+            init_by_name = dict(zip(jointangle_labels, init_wp.jointangles))
+          self.group.set_start_state(_make_full_rs(init_by_name))
+          rospy.loginfo("Precompute seed [%d/%d] '%s': init_pose sim joint config (full state).",
+                        i, n - 1, wp_name)
+        else:
+          prev_traj = plans[-1][1].joint_trajectory
+          prev_end  = dict(zip(prev_traj.joint_names,
+                               prev_traj.points[-1].positions))
+          self.group.set_start_state(_make_full_rs(prev_end))
+          rospy.loginfo("Precompute seed [%d/%d] '%s': end of previous plan ('%s') (full state).",
+                        i, n - 1, wp_name, plans[-1][0])
+
+        # Goal: sim joint angles from the waypoint CSV (ja_labels order).
         try:
-          self.group.clear_pose_targets()
-          self.group.set_joint_value_target(joint_goal)
-          plan_result = self.group.plan()
-          plan = extract_plan_trajectory(plan_result)
-        except Exception as exc:
-          last_error = str(exc)
-          plan = None
-        if plan is not None and len(plan.joint_trajectory.points) > 0:
-          break
-        last_error = last_error or ("no plan found (attempt %d/%d)" % (attempt + 1, WP_MOVEIT_ATTEMPT_MAX))
-        rospy.logwarn("Precompute '%s' attempt %d/%d: %s", wp_name, attempt + 1, WP_MOVEIT_ATTEMPT_MAX, last_error)
+          target_by_name = dict(zip(wp.ja_labels, wp.ja_esw02))
+        except Exception:
+          target_by_name = dict(zip(jointangle_labels, wp.jointangles))
 
-      if plan is None or len(plan.joint_trajectory.points) == 0:
-        return None, "Failed to precompute '%s': %s" % (wp_name, last_error)
+        active_joints = list(self.active_joints)
+        missing = [j for j in active_joints if j not in target_by_name]
+        if missing:
+          return None, "Waypoint '%s' missing joints: %s" % (wp_name, missing)
+        joint_goal = {j: target_by_name[j] for j in active_joints}
 
-      plan = retime_trajectory_for_execution(self.group, plan)
-      plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
-      last_pt = plan.joint_trajectory.points[-1]
-      if last_pt.velocities:
-        last_pt.velocities = [0.0] * len(last_pt.velocities)
-      if last_pt.accelerations:
-        last_pt.accelerations = [0.0] * len(last_pt.accelerations)
+        plan = None
+        last_error = None
+        for attempt in range(PRECOMPUTE_PLANNING_ATTEMPTS):
+          try:
+            self.group.clear_pose_targets()
+            try:
+              self.group.clear_path_constraints()
+            except Exception:
+              pass
+            self.group.set_joint_value_target(joint_goal)
+            plan_result = self.group.plan()
+            plan = extract_plan_trajectory(plan_result)
+          except Exception as exc:
+            last_error = str(exc)
+            plan = None
+          if plan is not None and len(plan.joint_trajectory.points) > 0:
+            break
+          last_error = last_error or (
+              "no plan found (attempt %d/%d)" % (attempt + 1, PRECOMPUTE_PLANNING_ATTEMPTS))
+          rospy.logwarn("Precompute '%s' attempt %d/%d: %s",
+                        wp_name, attempt + 1, PRECOMPUTE_PLANNING_ATTEMPTS, last_error)
 
-      plans.append((wp_name, plan))
-      rospy.loginfo("Precomputed '%s': %d points", wp_name, len(plan.joint_trajectory.points))
+        if plan is None or len(plan.joint_trajectory.points) == 0:
+          return None, "Failed to precompute '%s': %s" % (wp_name, last_error)
+
+        # Post-process: remove IK reversals, retime, decelerate approach, effort.
+        plan = enforce_joint_monotonicity(plan)
+        plan = retime_trajectory_for_execution(self.group, plan)
+        plan = apply_approach_deceleration(plan)
+        plan = apply_effort_override(plan, TRAJ_POINT_EFFORT)
+
+        # Force zero velocity/acceleration at the final point for clean stops.
+        last_pt = plan.joint_trajectory.points[-1]
+        if last_pt.velocities:
+          last_pt.velocities = [0.0] * len(last_pt.velocities)
+        if last_pt.accelerations:
+          last_pt.accelerations = [0.0] * len(last_pt.accelerations)
+
+        plans.append((wp_name, plan))
+        rospy.loginfo("Precomputed '%s': %d pts, duration=%.2fs",
+                      wp_name, len(plan.joint_trajectory.points),
+                      plan.joint_trajectory.points[-1].time_from_start.to_sec())
+
+    finally:
+      # Always restore original planning settings.
+      self.group.set_planning_time(orig_planning_time)
+      self.group.set_num_planning_attempts(MOVE_GROUP_PLANNING_ATTEMPTS)
 
     return plans, None
 
@@ -1858,18 +1986,59 @@ class Test_Config:
     self.wp_tcp_accel = float(test_obj.get('wp_tcp_accel', WP_TCP_ACCEL))
     self.wp_tcp_vel = float(test_obj.get('wp_tcp_vel', WP_TCP_VEL))
 
-    if USE_LOCAL_CONFIG_SELECT:
-      self.qual_test_en =  QUAL_TEST_EN
-      self.test_len = TEST_LEN
+    # Snapshot YAML-loaded values before local overrides so we can report diffs.
+    _snap = {
+      'testrun_loop':       self.testrun_loop,
+      'waypoint_loop':      self.waypoint_loop,
+      'testrun_sleep_secs': self.testrun_sleep_secs,
+      'wp_sleep_secs':      self.wp_sleep_secs,
+      'wp_joint_vel':       self.wp_joint_vel,
+      'wp_pose_tol':        self.wp_pose_tol,
+      'wp_quat_tol':        self.wp_quat_tol,
+      'wp_tcp_accel':       self.wp_tcp_accel,
+      'wp_tcp_vel':         self.wp_tcp_vel,
+      'qual_test_en':       self.qual_test_en,
+      'test_len':           self.test_len,
+    }
+
+    # Each entry: (config_name, yaml_value, local_value, flag_name).
+    # _mark() updates in-place so the last flag applied wins for any name.
+    self.overwritten_configs = []
+
+    def _mark(name, local_val, flag):
+      for i, e in enumerate(self.overwritten_configs):
+        if e[0] == name:
+          self.overwritten_configs[i] = (name, _snap[name], local_val, flag)
+          return
+      self.overwritten_configs.append((name, _snap[name], local_val, flag))
+
+    if USE_LOCAL_TESTRUN_LOOP:
+      _mark('testrun_loop', TESTRUN_LOOP, 'USE_LOCAL_TESTRUN_LOOP')
       self.testrun_loop = TESTRUN_LOOP
-      self.waypoint_loop = WAYPOINT_LOOP
+
+    if USE_LOCAL_CONFIG_SELECT:
+      _mark('qual_test_en',       QUAL_TEST_EN,       'USE_LOCAL_CONFIG_SELECT')
+      _mark('test_len',           TEST_LEN,           'USE_LOCAL_CONFIG_SELECT')
+      _mark('testrun_loop',       TESTRUN_LOOP,       'USE_LOCAL_CONFIG_SELECT')
+      _mark('waypoint_loop',      WAYPOINT_LOOP,      'USE_LOCAL_CONFIG_SELECT')
+      _mark('testrun_sleep_secs', TESTRUN_SLEEP_SECS, 'USE_LOCAL_CONFIG_SELECT')
+      _mark('wp_sleep_secs',      WP_SLEEP_SECS,      'USE_LOCAL_CONFIG_SELECT')
+      _mark('wp_joint_vel',       WP_JOINT_VEL,       'USE_LOCAL_CONFIG_SELECT')
+      _mark('wp_pose_tol',        WP_POSE_TOL,        'USE_LOCAL_CONFIG_SELECT')
+      _mark('wp_quat_tol',        WP_QUAT_TOL,        'USE_LOCAL_CONFIG_SELECT')
+      _mark('wp_tcp_accel',       WP_TCP_ACCEL,       'USE_LOCAL_CONFIG_SELECT')
+      _mark('wp_tcp_vel',         WP_TCP_VEL,         'USE_LOCAL_CONFIG_SELECT')
+      self.qual_test_en       = QUAL_TEST_EN
+      self.test_len           = TEST_LEN
+      self.testrun_loop       = TESTRUN_LOOP
+      self.waypoint_loop      = WAYPOINT_LOOP
       self.testrun_sleep_secs = TESTRUN_SLEEP_SECS
-      self.wp_sleep_secs = WP_SLEEP_SECS
-      self.wp_joint_vel = WP_JOINT_VEL
-      self.wp_pose_tol = WP_POSE_TOL
-      self.wp_quat_tol = WP_QUAT_TOL
-      self.wp_tcp_accel = WP_TCP_ACCEL
-      self.wp_tcp_vel = WP_TCP_VEL
+      self.wp_sleep_secs      = WP_SLEEP_SECS
+      self.wp_joint_vel       = WP_JOINT_VEL
+      self.wp_pose_tol        = WP_POSE_TOL
+      self.wp_quat_tol        = WP_QUAT_TOL
+      self.wp_tcp_accel       = WP_TCP_ACCEL
+      self.wp_tcp_vel         = WP_TCP_VEL
 
     return test_obj
 
@@ -2044,9 +2213,9 @@ class Test_Config:
         recorder.mark_waypoint(wp_name, target_pose=target_pose)
 
       if wp_name == "init_pose":
-        result = manipulator.mov_wp_jointangles(wp, recorder=recorder)
+        result = manipulator.mov_wp_jointangles(wp, wps_len, idx, recorder=recorder)
       elif FULL_JSPACE_ENABLE:
-        result = manipulator.mov_wp_jointangles(wp, recorder=recorder)
+        result = manipulator.mov_wp_jointangles(wp, wps_len, idx, recorder=recorder)
       else:
         result = manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr, recorder=recorder)
 
@@ -2119,7 +2288,7 @@ class Test_Config:
     return run_log
 
   def print_test_info(self, stk_wps, stk_wp_str):
-    print("\n%s%stest info:%s" % (BOLD, YELLOW, RESET))
+    print("\n%s%stest config loaded:%s" % (BOLD, YELLOW, RESET))
     print("%s test_name: %s%s%s" % (GREEN, CYAN, self.test_name, RESET))
     print("%s test_dir: %s%s%s" % (GREEN, CYAN, self.test_dir, RESET))
     print("%s test_cfg_yaml_path: %s%s%s" % (GREEN, CYAN, self.test_cfg_yaml_path, RESET))
@@ -2129,11 +2298,33 @@ class Test_Config:
     print("%s wp_list: %s%s%s" % (GREEN, CYAN, [wp.wp_name for wp in self.wp_list], RESET))
     print("%s wp_list.len: %s%s%s" % (GREEN, CYAN, str(len(stk_wps)), RESET))
     print("%s   waypoints:\n%s%s%s" % (GREEN, CYAN, stk_wp_str, RESET))
+    print("%s%stest configs overwritten:%s" % (BOLD, YELLOW, RESET))
+    if USE_LOCAL_CONFIG_SELECT:
+      print("%s  USE_LOCAL_CONFIG_SELECT: %s%s%s" % (GREEN, CYAN, USE_LOCAL_CONFIG_SELECT, RESET))
+    if USE_LOCAL_TESTRUN_LOOP:
+      print("%s  USE_LOCAL_TESTRUN_LOOP:  %s%s%s" % (GREEN, CYAN, USE_LOCAL_TESTRUN_LOOP,  RESET))
+    if USE_LOCAL_CONFIG_SELECT:
+      print("%s  QUAL_TEST_EN:  %s%s%s" % (GREEN, CYAN, QUAL_TEST_EN,  RESET))
+      print("%s  TEST_LEN:      %s%s%s" % (GREEN, CYAN, TEST_LEN,      RESET))
+      print("%s  WAYPOINT_LOOP: %s%s%s" % (GREEN, CYAN, WAYPOINT_LOOP, RESET))
+    if USE_LOCAL_TESTRUN_LOOP or USE_LOCAL_CONFIG_SELECT:
+      print("%s  TESTRUN_LOOP:  %s%s%s" % (GREEN, CYAN, TESTRUN_LOOP,  RESET))
+    if self.overwritten_configs:
+      for name, yaml_val, local_val, flag in self.overwritten_configs:
+        print("%s  %s: %s%s%s -> %s%s%s %s(%s)%s" % (
+            GREEN, name,
+            CYAN, yaml_val, GREEN,
+            CYAN, local_val, GREEN,
+            YELLOW, flag, RESET))
+    else:
+      print("%s  overwritten: none%s" % (CYAN, RESET))
+
+    print("\n\n")
     return
 
   def prompt_ready_enter_to_continue(self, msg=None):
     if msg is None:
-      print("[0855]> prompt msg none. exit()")
+      print("[2215]> prompt msg none. exit()")
       exit()
 
     if BYPASS_PROMPT_ENABLED:
@@ -2165,7 +2356,7 @@ class Test_Config:
         rospy.signal_shutdown("User chose not to continue")
         sys.exit(0)
       else: # Unknown input => exit
-        print(RED + "[0786]> UNKNOWN INPUT. Exiting..." + RESET)
+        print(RED + "[2247]> UNKNOWN INPUT. Exiting..." + RESET)
         rospy.loginfo("Unknown user input: %r" % cli_input)
         rospy.signal_shutdown("Unknown user input")
         sys.exit(0)
@@ -2237,25 +2428,58 @@ class Test_Config:
       self.prompt_ready_enter_to_continue(testrun_tag)
       self.print_ros_rqt_cmds()
       self.print_testrun_ros_cmds(run_idx)
-      self.prompt_ready_enter_to_continue("start test run")
 
       if FULL_JSPACE_ENABLE:
         # Precompute all trajectories from the current (init) state.  Each plan's
         # start state is the kinematic end of the previous plan so OMPL never
         # sees the noisy physical arm state that triggers instant self-collision
         # rejections at runtime.
+        self.prompt_ready_enter_to_continue("precompute joint trajectories")
         plans, precompute_error = manipulator.precompute_wp_trajectories(self.stk_wps)
         if plans is None:
           rospy.logerr("Precomputation failed: %s  -- falling back to online planning.", precompute_error)
+          self.prompt_ready_enter_to_continue("start test run")
           recorder.start()
           run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
           recorder.stop()
         else:
-          rospy.loginfo("Precomputed %d trajectories. Starting execution.", len(plans))
+          rospy.loginfo("Precomputed %d trajectories. Saving to CSV...", len(plans))
+
+          # Save merged trajectory to CSV (compatible with joint_trajectory_file_playback.py).
+          csv_path = save_joint_traj_csv(
+              plans,
+              self.run_dir,
+              self.test_name,
+              "r%s" % str(run_idx + 1).zfill(3),
+              SCRIPT_VERSION,
+              self.wp_sleep_secs,
+          )
+
+          # Execute the saved CSV via joint_trajectory_file_playback.py subprocess.
+          # The JointAngleRecorder captures joint states from the ROS topic while
+          # the subprocess drives the hardware.
+          self.prompt_ready_enter_to_continue("execute precomputed joint trajectories")
           recorder.start()
-          run_log = self.execute_precomputed_stack(manipulator, self.stk_wps, plans, recorder=recorder)
+          exec_ok = execute_joint_traj_csv(csv_path)
           recorder.stop()
+
+          if exec_ok:
+            run_log = [
+                build_motion_result(wp_name, "precomputed_csv", "reached")
+                for wp_name, _ in plans
+            ]
+          else:
+            run_log = [
+                build_motion_result(plans[0][0], "precomputed_csv", "failed",
+                                    "CSV playback subprocess failed")
+            ]
+            for wp_name, _ in plans[1:]:
+              skipped = build_motion_result(wp_name, "precomputed_csv", "skipped")
+              run_log.append(skipped)
+          for entry in run_log:
+            entry["wp_name"] = entry.get("wp_name") or "unknown"
       else:
+        self.prompt_ready_enter_to_continue("start test run")
         recorder.start()  # begin recording before first motion; captures arm at rest + full run
         run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
         recorder.stop()   # stop after last motion completes, including final settle
@@ -2355,6 +2579,102 @@ def plot3d_tcp_traj(tcp_traj):
   plt.show()
 
   return
+
+# ---------------------------------------------------------------------------
+# JOINT TRAJECTORY CSV SAVE / EXECUTE
+# ---------------------------------------------------------------------------
+
+def save_joint_traj_csv(plans, run_dir, test_name, run_tag, version, wp_sleep_secs):
+  """
+  Merge all precomputed joint-space plans into a single CSV file that is
+  directly compatible with joint_trajectory_file_playback.py.
+
+  CSV column layout:
+    time, left_s0, left_s1, left_e0, left_e1, left_w0, left_w1, left_w2,
+    right_s0, right_s1, right_e0, right_e1, right_w0, right_w1, right_w2,
+    left_gripper, right_gripper
+
+  Time stamps are cumulative across all waypoint plans.  A gap of wp_sleep_secs
+  is inserted between consecutive plans (the arm holds position during the gap).
+
+  Returns the absolute path to the saved CSV file.
+  """
+  left_joints  = ['left_s0',  'left_s1',  'left_e0',  'left_e1',
+                  'left_w0',  'left_w1',  'left_w2']
+  right_joints = ['right_s0', 'right_s1', 'right_e0', 'right_e1',
+                  'right_w0', 'right_w1', 'right_w2']
+
+  # Snapshot right arm so it holds position during left-arm playback.
+  right_vals = [0.0] * 7
+  try:
+    r_arm = baxter_interface.Limb('right')
+    right_vals = [r_arm.joint_angle(j) for j in right_joints]
+  except Exception as exc:
+    rospy.logwarn("save_joint_traj_csv: could not read right arm angles (%s); using zeros.", exc)
+
+  header = ['time'] + left_joints + right_joints + ['left_gripper', 'right_gripper']
+  rows   = []
+  t_offset = 0.0
+
+  for plan_idx, (wp_name, plan) in enumerate(plans):
+    traj       = plan.joint_trajectory
+    traj_names = list(traj.joint_names)
+    name_to_col = {n: i for i, n in enumerate(traj_names)}
+
+    for pt in traj.points:
+      t = t_offset + pt.time_from_start.to_sec()
+      left_vals = []
+      for jname in left_joints:
+        col = name_to_col.get(jname)
+        if col is not None and col < len(pt.positions):
+          left_vals.append(pt.positions[col])
+        else:
+          # Fall back to the previous row's value (joint not in this plan).
+          left_vals.append(rows[-1][left_joints.index(jname) + 1] if rows else 0.0)
+      rows.append([t] + left_vals + right_vals + [100.0, 100.0])
+
+    # Advance cumulative time by this plan's duration plus the inter-waypoint hold.
+    plan_duration = traj.points[-1].time_from_start.to_sec()
+    t_offset += plan_duration + wp_sleep_secs
+
+    rospy.loginfo("save_joint_traj_csv: '%s' appended (%d pts, %.2fs); next offset=%.2fs",
+                  wp_name, len(traj.points), plan_duration, t_offset)
+
+  filename = "%s_%s_joint_traj_%s.csv" % (test_name, run_tag, version)
+  filepath = os.path.join(run_dir, filename)
+
+  with open(filepath, 'w') as f:
+    f.write(','.join(header) + '\n')
+    for row in rows:
+      f.write(','.join('%.6f' % v for v in row) + '\n')
+
+  print("%sJoint trajectory CSV saved:\n%s%s%s\n" % (GREEN, CYAN, filepath, RESET))
+  return filepath
+
+
+def execute_joint_traj_csv(csv_path):
+  """
+  Execute a joint trajectory CSV via joint_trajectory_file_playback.py launched
+  as a subprocess.  Blocks until playback completes.
+
+  Returns True on success (exit code 0), False otherwise.
+  """
+  import subprocess
+  cmd = ['rosrun', 'baxter_examples', 'joint_trajectory_file_playback.py', '-f', csv_path]
+  print("%sLaunching joint trajectory playback:\n%s  %s%s\n" % (
+      GREEN, CYAN, ' '.join(cmd), RESET))
+  try:
+    ret = subprocess.call(cmd)
+    ok = (ret == 0)
+    if ok:
+      print("%sPlayback completed successfully.%s\n" % (GREEN, RESET))
+    else:
+      print("%sPlayback exited with code %d.%s\n" % (RED, ret, RESET))
+    return ok
+  except Exception as exc:
+    rospy.logerr("execute_joint_traj_csv raised: %s", exc)
+    return False
+
 
 # ---------------------------------------------------------------------------
 # MAIN
