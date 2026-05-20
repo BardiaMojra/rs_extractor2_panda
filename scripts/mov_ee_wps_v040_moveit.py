@@ -92,6 +92,11 @@ TEST_NAME = "test_001"
 
 SESSION_DIR = "/home/smerx/bags/" + SESSION_NAME + "/"
 script_name = os.path.basename(__file__)
+# Extract version tag from filename, e.g. "mov_ee_wps_v040_moveit.py" -> "v040"
+import re as _re
+_ver_match = _re.search(r'(v\d+)', script_name)
+SCRIPT_VERSION = _ver_match.group(1) if _ver_match else 'vXXX'
+del _re, _ver_match
 LIMB = "left" # right or left
 MOVER_NODE_NAME = "baxter_manipulator_%s" % LIMB
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
@@ -1310,7 +1315,7 @@ class manipulation_manager(object): # manipulation manager
       return 5
     return
 
-  def mov_wp_jointangles(self, wp, recorder=None):
+  def mov_wp_jointangles(self, wp, wp_idx=0, stk_len=1,recorder=None):
     method = "joint angle"
     fallback_allowed = True
 
@@ -1352,17 +1357,17 @@ class manipulation_manager(object): # manipulation manager
     try:
       _, pos_err, quat_err = get_current_pose_errors(self.group, wp.pose)
       if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
-            GREEN, CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
+        print("[1360]>%s[wp/stk:%s/%s]>%s[%s:--]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
+            GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2),CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
         return build_motion_result(wp.wp_name, method, "reached")
       if pos_err < WP_POSE_PRECHECK_TOL and quat_err < WP_QUAT_PRECHECK_TOL:
         # TCP is close but outside the strict window.  OMPL would produce a
         # near-zero trajectory that it may immediately reject (start ~= goal).
         # Go straight to the Cartesian fallback which handles this correctly.
-        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f) -- skipping OMPL]%s" % (
-            GREEN, CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
+        print("[1367]>%s[wp/stk:%s/%s]>%s[%s:--]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f) -- skipping OMPL]%s" % (
+            GREEN,str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, YELLOW, pos_err, quat_err, RESET))
         if fallback_allowed:
-          return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
+          return self.mov_wp_moveit(wp, 0, 1, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
         return build_motion_result(wp.wp_name, method, "failed", "within pre-check tolerance but no fallback")
     except Exception as exc:
       rospy.logwarn("Could not read TCP pose for pre-check of '%s': %s", wp.wp_name, exc)
@@ -1370,8 +1375,8 @@ class manipulation_manager(object): # manipulation manager
     try:
       max_joint_err = get_current_joint_goal_max_error(self.group, joint_goal, active_joints)
       if max_joint_err <= self._joint_accuracy:
-        print("[0618]>%s[wp/stk:01/00]>%s[%s:--]>%s[already reached (max_joint_err=%.4frad)]%s" % (
-            GREEN, CYAN, wp.wp_name, YELLOW, max_joint_err, RESET))
+        print("[1378]>%s[wp/stk:%s/%s]>%s[%s:--]>%s[already reached (max_joint_err=%.4frad)]%s" % (
+            GREEN,str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp.wp_name, YELLOW, max_joint_err, RESET))
         return build_motion_result(wp.wp_name, method, "reached")
     except Exception as exc:
       rospy.logwarn("Could not evaluate current joint error for '%s': %s", wp.wp_name, exc)
@@ -1439,7 +1444,9 @@ class manipulation_manager(object): # manipulation manager
         )
         if settled:
           rospy.sleep(WP_SLEEP_SECS)
-          return build_motion_result(wp.wp_name, method, "reached")
+          result = build_motion_result(wp.wp_name, method, "reached")
+          result['_plan'] = plan
+          return result
 
         last_error = wait_error or (
             "joint goal did not settle (max_joint_err=%s)" % format_error_text(max_joint_err)
@@ -1477,11 +1484,11 @@ class manipulation_manager(object): # manipulation manager
           "OMPL start-state collision validation.",
           wp.wp_name, format_error_text(last_error)
       )
-      return self.mov_wp_moveit(wp, 0, 0, None, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
+      return self.mov_wp_moveit(wp, 0, 1, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
 
     return build_motion_result(wp.wp_name, method, "failed", last_error or "joint-target MoveIt failed")
 
-  def mov_wp_moveit(self, wp, stk_len, wp_idx, dbgr, jump_threshold=JUMP_THRESHOLD, recorder=None):
+  def mov_wp_moveit(self, wp, stk_len, wp_idx, jump_threshold=JUMP_THRESHOLD, recorder=None):
     method = "moveit"
 
     for i in range(CHECK_ROB_STATUS_ATTEMPT_MAX):
@@ -1535,7 +1542,7 @@ class manipulation_manager(object): # manipulation manager
           continue
 
         if pos_err < WP_POSE_TOL and quat_err < WP_QUAT_TOL:
-          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
+          print("[1545]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[already reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
             GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
           return build_motion_result(wp_name, method, "reached")
 
@@ -1543,7 +1550,7 @@ class manipulation_manager(object): # manipulation manager
           # TCP is close but outside the strict window.  A near-zero Cartesian
           # trajectory can cause controller oscillation or instant rejection
           # (start ~= goal).  Declare reached and skip planning.
-          print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
+          print("[1553]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[pre-check reached (pos_err=%.4fm quat_err=%.4f)]%s" % (
             GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, pos_err, quat_err, RESET))
           return build_motion_result(wp_name, method, "reached")
 
@@ -1564,7 +1571,7 @@ class manipulation_manager(object): # manipulation manager
 
         points = len(plan.joint_trajectory.points)
 
-        print("[0618]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4f]%s" % (
+        print("[1574]>%s[wp/stk:%s/%s]>%s[%s:%s/%s]>%s[frac=%.3f pts=%d pos_err=%.4fm quat_err=%.4f]%s" % (
             GREEN, str(wp_idx+1).zfill(2), str(stk_len).zfill(2), CYAN, wp_name, str(at+1), str(WP_MOVEIT_ATTEMPT_MAX), YELLOW, fraction, points, pos_err, quat_err, RESET))
 
         if fraction < CARTESIAN_FRACTION_REQUIRED:
@@ -1618,7 +1625,9 @@ class manipulation_manager(object): # manipulation manager
         )
         if settled:
           rospy.sleep(WP_SLEEP_SECS)
-          return build_motion_result(wp_name, method, "reached")
+          result = build_motion_result(wp_name, method, "reached")
+          result['_plan'] = plan
+          return result
 
         last_error = wait_error or (
             "pose goal did not settle (pos_err=%s quat_err=%s)" % (
@@ -1661,11 +1670,70 @@ class manipulation_manager(object): # manipulation manager
 
 
 
+def save_joint_traj_csv(plans, run_dir, test_name, run_tag, version, wp_sleep_secs):
+  """Merge per-waypoint plans into a single CSV compatible with
+  joint_trajectory_file_playback.py.  WP_SLEEP_SECS is added as a time gap
+  between segments so playback pauses at each waypoint before continuing.
+
+  Filename: {test_name}_{run_tag}_joint_traj_{version}.csv
+  """
+  import csv as _csv
+  left_joints  = ['left_s0',  'left_s1',  'left_e0',  'left_e1',
+                  'left_w0',  'left_w1',  'left_w2']
+  right_joints = ['right_s0', 'right_s1', 'right_e0', 'right_e1',
+                  'right_w0', 'right_w1', 'right_w2']
+
+  # Snapshot right arm positions once -- held constant throughout playback.
+  right_pos = [0.0] * len(right_joints)
+  try:
+    _js = rospy.wait_for_message(JOINT_STATES_TOPIC, JointState, timeout=2.0)
+    _js_dict = dict(zip(_js.name, _js.position))
+    right_pos = [_js_dict.get(j, 0.0) for j in right_joints]
+  except Exception as _e:
+    rospy.logwarn("save_joint_traj_csv: could not read right arm state (%s); using zeros.", _e)
+
+  header = ['time'] + left_joints + right_joints + ['left_gripper', 'right_gripper']
+  rows = []
+  t_offset = 0.0
+
+  for wp_name, plan in plans:
+    traj = plan.joint_trajectory
+    if not traj.points:
+      rospy.logwarn("save_joint_traj_csv: no points for '%s', skipping.", wp_name)
+      continue
+    plan_idx = {name: i for i, name in enumerate(traj.joint_names)}
+    for pt in traj.points:
+      t = t_offset + pt.time_from_start.to_sec()
+      left_pos = [pt.positions[plan_idx[j]] if j in plan_idx else 0.0
+                  for j in left_joints]
+      rows.append([t] + left_pos + right_pos + [100.0, 100.0])
+    # Advance offset: plan duration + inter-waypoint pause.
+    t_offset += traj.points[-1].time_from_start.to_sec() + wp_sleep_secs
+
+  if not rows:
+    rospy.logwarn("save_joint_traj_csv: no rows to save -- skipping.")
+    return None
+
+  filename = "%s_%s_joint_traj_%s.csv" % (test_name, run_tag, version)
+  csv_path = os.path.join(run_dir, filename)
+  try:
+    with open(csv_path, 'w') as _f:
+      writer = _csv.writer(_f)
+      writer.writerow(header)
+      for row in rows:
+        writer.writerow(row)
+    print("\n\n%sjoint trajectory CSV saved (%d rows): \n%s%s%s\n" % (GREEN, len(rows), RESET, csv_path, RESET))
+  except Exception as _e:
+    rospy.logerr("save_joint_traj_csv: failed to write %s: %s", csv_path, _e)
+    return None
+  return csv_path
+
+
 # ----------------------------------------------------- test config class
 class Test_Config:
   def __init__(self, session_dir, test_name):
     if not os.path.isdir(session_dir):
-      sys.stderr.write("[ln:0067]>Test session directory not found: %s\n" % session_dir)
+      sys.stderr.write("[1736]>Test session directory not found: %s\n" % session_dir)
       sys.exit(1)
     self.session_dir = session_dir
     self.session_name = os.path.basename(os.path.normpath(session_dir))
@@ -1681,7 +1749,7 @@ class Test_Config:
     self.wps_csv_path = os.path.join(self.session_dir, "config", "waypoints_table.csv")
     self.wps_dict = self.load_wps_dict(self.wps_csv_path)
     self.test_cfg_yaml_path = os.path.join(self.test_dir, self.test_name + "_config.yaml")
-    self.test_log_path = os.path.join(self.test_dir, self.test_name + "_log.txt")
+    self.test_log_path = os.path.join(self.test_dir, "%s_log_%s.txt" % (self.test_name, SCRIPT_VERSION))
     self.test_cfg = self.load_yaml_obj(self.test_cfg_yaml_path)
     self.stk_wps = []
     self.stk_wp_str = ""
@@ -1969,7 +2037,7 @@ class Test_Config:
   #   rospy.loginfo("[%s]:Finished moving end effector through stacked waypoints." % (script_name))
   #   return
 
-  def mov_wps_stack(self, manipulator, stk_wps, dbgr, recorder=None):
+  def mov_wps_stack(self, manipulator, stk_wps, dbgr, recorder=None, plans_log=None):
     print("[0262]>Moving through waypoint stack via mixed-space arm movement.")
     # move end effector through stacked waypoints
     print("\n\n")
@@ -1986,16 +2054,23 @@ class Test_Config:
         recorder.mark_waypoint(wp_name, target_pose=target_pose)
 
       if wp_name == "init_pose":
-        result = manipulator.mov_wp_jointangles(wp, recorder=recorder)
+        result = manipulator.mov_wp_jointangles(wp, idx, wps_len, recorder=recorder)
       elif FULL_JSPACE_ENABLE:
-        result = manipulator.mov_wp_jointangles(wp, recorder=recorder)
+        result = manipulator.mov_wp_jointangles(wp, idx, wps_len, recorder=recorder)
       else:
-        result = manipulator.mov_wp_moveit(wp, wps_len, idx, dbgr, recorder=recorder)
+        result = manipulator.mov_wp_moveit(wp, wps_len, idx, recorder=recorder)
 
       if result is None:
         result = build_motion_result(wp_name, self.get_motion_method_for_wp(wp), "failed", "motion method returned no result")
       else:
         result["wp_name"] = wp_name
+
+      # Collect executed plan for trajectory CSV saving.
+      if plans_log is not None and result.get("status") == "reached":
+        plan = result.pop('_plan', None)
+        if plan is not None:
+          plans_log.append((wp_name, plan))
+
       run_log.append(result)
 
       if result.get("status") == "failed":
@@ -2101,9 +2176,9 @@ class Test_Config:
 
   def print_testrun_ros_cmds(self, idx):
     traj_record_cmd = "rosrun baxter_examples joint_recorder.py -f %s" \
-      % (os.path.join(self.run_dir, "jointangles_%s_r%s.csv" % (self.test_name, str(idx + 1).zfill(3))))
+      % (os.path.join(self.run_dir, "jointangles_%s_r%s_%s.csv" % (self.test_name, str(idx + 1).zfill(3), SCRIPT_VERSION)))
     rosbag_record_cmd = "rosbag record -O %s %s" \
-      % (os.path.join(self.run_dir, "%s_r%s.bag" % (self.test_name, str(idx + 1).zfill(3))), ROSBAG_TOPICS)
+      % (os.path.join(self.run_dir, "%s_r%s_%s.bag" % (self.test_name, str(idx + 1).zfill(3), SCRIPT_VERSION)), ROSBAG_TOPICS)
     print("%sJoint trajectory record command:%s\n%s\n" % (YELLOW, RESET, traj_record_cmd))
     print("%sROS bag record command:%s\n%s\n" % (YELLOW, RESET, rosbag_record_cmd))
     print("\n\n")
@@ -2147,9 +2222,18 @@ class Test_Config:
       self.print_ros_rqt_cmds()
       self.print_testrun_ros_cmds(run_idx)
       self.prompt_ready_enter_to_continue("start test run")
+      plans_log = []
       recorder.start()  # begin recording before first motion; captures arm at rest + full run
-      run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder)
+      run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder,
+                                   plans_log=plans_log)
       recorder.stop()   # stop after last motion completes, including final settle
+
+      run_tag = "r%s" % str(run_idx + 1).zfill(3)
+      if plans_log:
+        save_joint_traj_csv(plans_log, self.run_dir, self.test_name,
+                            run_tag, SCRIPT_VERSION, self.wp_sleep_secs)
+      else:
+        rospy.logwarn("No executed plans to save for run %s.", run_tag)
 
       run_status = "successful" if self._run_is_successful(run_log) else "failed"
       self.testrun_logs.append(run_log)
@@ -2157,7 +2241,7 @@ class Test_Config:
       self.write_log()
 
       plot_path = os.path.join(
-          self.run_dir, "%s_joint_angles_%s.png" % (testrun_tag, run_status))
+          self.run_dir, "%s_joint_angles_%s_%s.png" % (testrun_tag, run_status, SCRIPT_VERSION))
       recorder.plot_and_save(plot_path)
 
       print("%s=== Completed test run loop #%d/%d (%s) ===\n%s" % (
