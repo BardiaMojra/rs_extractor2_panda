@@ -33,7 +33,7 @@ if not os.path.exists(OUTPUT_DIR):
   os.makedirs(OUTPUT_DIR)
 TRAJ_FILE = "/home/smerx/ros_ws/src/rs_extractor2/scripts/trajectories.json"
 LOG_FILE = os.path.join(OUTPUT_DIR, "test_run_log.txt")
-RECORD_TOPICS = "/robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw"
+RECORD_TOPICS = "/joint_states /camera/color/camera_info /camera/depth/color/points /franka_state_controller/franka_states /tf /camera/color/image_raw"
 RUNS_PER_TEST = 3
 # ====================================================
 

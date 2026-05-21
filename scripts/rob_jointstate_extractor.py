@@ -30,14 +30,14 @@ from cv_bridge import CvBridge, CvBridgeError
 ## config
 sav_to_file_en = True
 use_stamp_for_extraction_dir = True
-topic = "/robot/joint_states"
+topic = "/joint_states"
 # sav_dir = "test01"
 frametype = "jointstate"
 # sav_pardir = "/home/smerx/bagfiles/out/"
 #script_path = __file__
 script_name = os.path.basename(__file__)
 
-class baxter_jointstate_Listener:
+class panda_jointstate_Listener:
   def __init__(self, topic, sav_path):
     self.topic = topic
     self.sav_path = sav_path
@@ -108,9 +108,9 @@ def main():
     os.makedirs(sav_path)
     rospy.loginfo("info_02>> make dir: %s" % sav_path)
 
-  rospy.init_node("baxter_digio_extractor_node", anonymous=True)
+  rospy.init_node("panda_jst_extractor_node", anonymous=True)
 
-  listener = baxter_jointstate_Listener(topic, sav_path)
+  listener = panda_jointstate_Listener(topic, sav_path)
   rospy.spin()
 
   # end of main()

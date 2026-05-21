@@ -16,7 +16,7 @@ from datetime import datetime
 # import pandas as pd
 # import pdb.pdb.set_trace as st
 from std_msgs.msg import String
-from baxter_core_msgs.msg import DigitalIOState
+from std_msgs.msg import Bool
 
 # from plyfile import PlyData, PlyElement
 # import numpy as np
@@ -30,19 +30,19 @@ from cv_bridge import CvBridge, CvBridgeError
 ## config
 sav_to_file_en = True
 use_stamp_for_extraction_dir = True
-topic = "/robot/digital_io/left_button_show/state"
+topic = "/panda/trigger"
 # sav_dir = "test01"
 frametype = "digio"
 # sav_pardir = "/home/smerx/bagfiles/out/"
 #script_path = __file__
 script_name = os.path.basename(__file__)
 
-class baxter_dig_io_Listener:
+class panda_dig_io_Listener:
   def __init__(self, topic, sav_path):
     self.topic = topic
     self.sav_path = sav_path
     self.bridge = CvBridge()
-    self.sub = rospy.Subscriber(topic, DigitalIOState, self.dio_callback)
+    self.sub = rospy.Subscriber(topic, Bool, self.dio_callback)
 
   def dio_callback(self, dio_msg):
     try:
@@ -104,7 +104,7 @@ def main():
     os.makedirs(sav_path)
     rospy.loginfo("info_02>> make dir: %s" % sav_path)
 
-  rospy.init_node("baxter_digio_extractor_node", anonymous=True)
+  rospy.init_node("panda_digio_extractor_node", anonymous=True)
 
   listener = baxter_dig_io_Listener(topic, sav_path)
   rospy.spin()

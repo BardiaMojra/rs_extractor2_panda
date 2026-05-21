@@ -22,7 +22,7 @@ import sys
 import pandas as pd
 import rospy
 import os
-import baxter_interface
+# import baxter_interface  # removed: panda does not use baxter_interface
 # import baxter_pykdl
 # try:
 #   # Prefer PyKDL for rotations; fall back to baxter_pykdl's wrapper if needed.
@@ -99,16 +99,16 @@ _ver_match = _re.search(r'(v\d+)', script_name)
 SCRIPT_VERSION = _ver_match.group(1) if _ver_match else 'vXXX'
 del _re, _ver_match
 LIMB = "left" # right or left
-MOVER_NODE_NAME = "baxter_manipulator_%s" % LIMB
+MOVER_NODE_NAME = "panda_manipulator"
 # rosbag record /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw -O bags/test_001_fc-bc_r002.bag
-ROSBAG_TOPICS = " /robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw "
+ROSBAG_TOPICS = " /joint_states /camera/color/camera_info /camera/depth/color/points /franka_state_controller/franka_states /tf /camera/color/image_raw "
 # ROSBAG_NAME = TEST_NAME + ".bag"
 # ROSBAG_PATH = os.path.join(SESSION_DIR, TEST_NAME, ROSBAG_NAME)
 # ROSBAG_CMD = "rosbag record " + ROSBAG_TOPICS + " -O " + ROSBAG_PATH
 
-ROS_RQT_TCP_POSE_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/position"
-ROS_RQT_TCP_ORIENTATION_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/limb/left/endpoint_state/pose/orientation"
-ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /robot/joint_states/position"
+ROS_RQT_TCP_POSE_PLOT_CMD = "rosrun rqt_plot rqt_plot /franka_state_controller/franka_states/O_T_EE[12]/franka_state_controller/franka_states/O_T_EE[13]/franka_state_controller/franka_states/O_T_EE[14]"
+ROS_RQT_TCP_ORIENTATION_PLOT_CMD = "rosrun rqt_plot rqt_plot /franka_state_controller/franka_states/O_T_EE[0]/franka_state_controller/franka_states/O_T_EE[5]/franka_state_controller/franka_states/O_T_EE[10]"
+ROS_RQT_JOINTANGLES_PLOT_CMD = "rosrun rqt_plot rqt_plot /joint_states/position"
 
 # accuracy = baxter_interface.settings.JOINT_ANGLE_TOLERANCE # 0.01 rad
 USE_MOVEGROUP_JOINTANGLE_TARGET_ENABLE = False
@@ -182,8 +182,8 @@ KINEMATIC_BARRIER_FRAC_TOL = 0.02  # fractions within this band on consecutive a
 TCP_STEP_ADAPT_FACTOR      = 0.5   # halve step resolution each time a barrier is detected
 TCP_STEP_MIN               = 0.001 # floor for adapted step resolution (1 mm)
 #####
-MANIPULATOR_NODE_NAME = 'baxter_manipulator_left'
-MOVE_GROUP_NAME = 'left_arm'
+MANIPULATOR_NODE_NAME = 'panda_manipulator'
+MOVE_GROUP_NAME = 'panda_arm'
 TRAJ_POINT_EFFORT = None # default 2.0
 # TRAJ_POINT_EFFORT = 2.0 # default 2.0
 # [e0, e1, e2, e3, e4, e5, e6] # default 2.0
@@ -198,8 +198,8 @@ STATE_MAX_AGE = 1.0       # seconds (ROS time)
 STATE_MAX_FUTURE_SKEW = 0.25  # seconds
 MOVE_GROUP_PLANNING_TIME = 10.0 # secs
 MOVE_GROUP_PLANNING_ATTEMPTS = 5
-JOINT_STATES_TOPIC = '/robot/joint_states'
-LEFT_FJT_ACTION_NS = '/robot/limb/left/follow_joint_trajectory'
+JOINT_STATES_TOPIC = '/joint_states'
+LEFT_FJT_ACTION_NS = '/panda_arm_controller/follow_joint_trajectory'
 FJT_SERVER_WAIT_TIMEOUT = 5.0
 FJT_EXEC_WAIT_TIMEOUT = 60.0
 MOVE_GROUP_WAIT_FOR_SERVERS = 60.0
@@ -265,13 +265,13 @@ PLAN_END_POS_TOL = 0.05               # m - FK end-pose check: reject plan if en
 
 # Robot order (what the Baxter interfaces expect).
 jointangle_labels = [
-    'left_s0',
-    'left_s1',
-    'left_e0',
-    'left_e1',
-    'left_w0',
-    'left_w1',
-    'left_w2'
+    'panda_joint1',
+    'panda_joint2',
+    'panda_joint3',
+    'panda_joint4',
+    'panda_joint5',
+    'panda_joint6',
+    'panda_joint7'
 ]
 
 BLACK   = "\033[30m"
@@ -335,7 +335,7 @@ class JointAngleRecorder(object):
     <base_path>_tcp_pose.png -- 7-panel TCP pose plot (x,y,z,qx,qy,qz,qw) with target lines
   Orientation is stored and plotted as quaternion (qx, qy, qz, qw) throughout.
   """
-  LEFT_JOINTS = ['left_s0', 'left_s1', 'left_e0', 'left_e1', 'left_w0', 'left_w1', 'left_w2']
+  LEFT_JOINTS = ['panda_joint1', 'panda_joint2', 'panda_joint3', 'panda_joint4', 'panda_joint5', 'panda_joint6', 'panda_joint7']
   TCP_TOPIC   = '/robot/limb/left/endpoint_state'
 
   def __init__(self, joint_topic=JOINT_STATES_TOPIC):

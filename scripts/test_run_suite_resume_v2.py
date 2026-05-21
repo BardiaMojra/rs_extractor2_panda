@@ -40,7 +40,7 @@ N_RUNS_PER_TEST = 3
 # Path to your ROS environment setup
 ROS_SETUP_PATH = "/opt/ros/noetic/setup.bash"  # modify if needed
 
-RECORD_TOPICS = "/robot/joint_states /camera/color/camera_info /camera/depth/color/points /robot/limb/left/endpoint_state /tf /camera/color/image_raw"
+RECORD_TOPICS = "/joint_states /camera/color/camera_info /camera/depth/color/points /franka_state_controller/franka_states /tf /camera/color/image_raw"
 
 RECORD_DELAY = 1.0
 WAIT_AFTER_INIT = 2.0
