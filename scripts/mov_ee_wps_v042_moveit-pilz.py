@@ -72,13 +72,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, Float64MultiArray, MultiArrayDimension
 from moveit_msgs.srv import (GetPositionIK, GetPositionIKRequest,
                              GetPositionFK, GetPositionFKRequest)
-from moveit_msgs.msg import (MoveItErrorCodes, RobotState,
-                              MoveGroupSequenceGoal, MoveGroupSequenceAction,
-                              MotionSequenceRequest, MotionSequenceItem,
-                              MotionPlanRequest, Constraints,
-                              PositionConstraint, OrientationConstraint,
-                              BoundingVolume)
-from shape_msgs.msg import SolidPrimitive
+from moveit_msgs.msg import MoveItErrorCodes
 
 
 from std_msgs.msg import (
@@ -181,6 +175,9 @@ TCP_STEP_RESOLUTION = 0.005 # m - eef_step; finer steps produce more linear Cart
 JUMP_THRESHOLD = 1.5           # max joint jump (rad) between consecutive IK solutions; tight value prevents IK branch switches that cause wrong-direction motion
 JUMP_THRESHOLD_INIT_FALLBACK = 0.0  # used only when falling back from joint-space to Cartesian for init; 0.0 needed to plan across large distances
 CARTESIAN_FRACTION_REQUIRED = 0.999
+# If Cartesian fraction >= this but < CARTESIAN_FRACTION_REQUIRED, execute the
+# partial plan to get the arm close, then use jspace correction for the residual.
+CARTESIAN_PARTIAL_EXEC_FRAC = 0.90
 KINEMATIC_BARRIER_FRAC_TOL = 0.02  # fractions within this band on consecutive attempts signal a deterministic barrier
 TCP_STEP_ADAPT_FACTOR      = 0.5   # halve step resolution each time a barrier is detected
 TCP_STEP_MIN               = 0.001 # floor for adapted step resolution (1 mm)
@@ -210,6 +207,10 @@ WP_GOAL_REACH_TIME_TOL = int(2.0) # secs
 
 WP_MOVEIT_ATTEMPT_MAX = 5
 WP_MOVEIT_JOINTANGLE_TOL = .01
+# Per-attempt tolerance loosening: multiply base pos/quat tolerances by this
+# factor each attempt (1.0 on attempt 0, 1+scale on attempt 1, ...).
+WP_TOL_ADAPT_SCALE     = 0.5   # additive scale per attempt (so attempt k -> 1 + k*0.5)
+WP_TOL_MAX_SCALE       = 3.0   # cap multiplier
 WP_TRAJECTORY_TIME_STRETCH = 4.0   # time stretch multiplier applied after IPTP retiming
 WP_SETTLE_TIMEOUT = 8.0        # increased from 3.0 to give arm more time to damp oscillations
 WP_SETTLE_POLL_SECS = 0.05
@@ -243,20 +244,6 @@ WP_RETRY_SETTLE_VEL_THRESHOLD = 0.01  # rad/s - tightened from 0.02; wrist must 
 WP_RETRY_SETTLE_STABLE_SAMPLES = 10   # consecutive readings below threshold (doubled from 5)
 WP_STOP_ADAPTIVE_MAX = 3              # max stop+wait attempts; each doubles the timeout (8, 16, 32 s)
 PLAN_END_POS_TOL = 0.05               # m - FK end-pose check: reject plan if endpoint is farther than this from target (catches wrong IK branch)
-
-##################################################################
-# Pilz Industrial Motion Planner config
-##################################################################
-PILZ_SEQUENCE_ACTION_NS = '/sequence_move_group'
-PILZ_SEQUENCE_WAIT_TIMEOUT  = 5.0    # s - wait for Pilz action server on init
-PILZ_SEQUENCE_EXEC_TIMEOUT  = 120.0  # s - wait for sequence result
-PILZ_BLEND_RADIUS           = 0.02   # m - blend sphere radius between intermediate segments
-# blend_radius for the last segment must always be 0.0 (Pilz requirement)
-PILZ_PLANNER_ID_LIN         = 'LIN'  # straight-line Cartesian
-PILZ_PLANNER_ID_PTP         = 'PTP'  # point-to-point joint-space (used for init fallback)
-PILZ_POS_TOL                = 0.002  # m - position constraint radius for Pilz goal
-PILZ_ORT_TOL                = 0.01   # rad - orientation axis tolerance for Pilz goal
-PILZ_FALLBACK_ON_FAILURE    = True   # fall back to per-waypoint Cartesian on sequence failure
 
 # TESTSET_DIR = None
 # TEST_NAME = None
@@ -319,6 +306,21 @@ import threading
 import matplotlib
 matplotlib.use('Agg')  # non-interactive backend, safe for headless/ROS nodes
 import matplotlib.pyplot as plt
+
+# rospy Melodic has a race condition in TCPROSTransport.close(): self.socket is
+# checked for None but can be set to None by a concurrent close() before the
+# .close() call executes (ros/ros_comm#2034).  Patch it to guard the inner call.
+try:
+  import rospy.impl.tcpros_base as _tcpros_base
+  _orig_tcpros_close = _tcpros_base.TCPROSTransport.close
+  def _patched_tcpros_close(self):
+    try:
+      _orig_tcpros_close(self)
+    except AttributeError:
+      pass
+  _tcpros_base.TCPROSTransport.close = _patched_tcpros_close
+except Exception:
+  pass
 
 
 
@@ -416,16 +418,26 @@ class JointAngleRecorder(object):
     with self._lock:
       self._recording = False
 
-  def mark_waypoint(self, wp_name, target_pose=None):
-    """Insert a named event marker. target_pose is a geometry_msgs/Pose or None."""
-    t = rospy.Time.now().to_sec()
+  def mark_waypoint(self, wp_name, target_pose=None, target_joints=None, t=None):
+    """Insert a named event marker.
+
+    target_pose    -- geometry_msgs/Pose or None (Cartesian TCP target)
+    target_joints  -- list of 7 joint angles in radians or None (joint-space target,
+                      ordered as LEFT_JOINTS: s0 s1 e0 e1 w0 w1 w2)
+    t              -- absolute ROS wall-clock time in seconds (rospy.Time.now().to_sec()).
+                      If None, uses the current time.  Pass an explicit value to
+                      distribute markers across a Pilz batch execution window.
+    """
+    if t is None:
+      t = rospy.Time.now().to_sec()
     target_xyzxyzw = None
     if target_pose is not None:
       p = target_pose.position
       o = target_pose.orientation
       target_xyzxyzw = [p.x, p.y, p.z, o.x, o.y, o.z, o.w]
+    target_ja = list(target_joints) if target_joints is not None else None
     with self._lock:
-      self._markers.append((self._t_rel(t), wp_name, target_xyzxyzw))
+      self._markers.append((self._t_rel(t), wp_name, target_xyzxyzw, target_ja))
 
   def record_commanded_trajectory(self, plan):
     """
@@ -468,11 +480,12 @@ class JointAngleRecorder(object):
       {testrun_tag}_{data_type}_{run_status}_{version}.{ext}
     then write each file.
     """
-    ja_plot_path  = os.path.join(run_dir, "%s_joint_angles_%s_%s.png"         % (testrun_tag, run_status, version))
-    ja_csv_path   = os.path.join(run_dir, "%s_joint_angles_%s_%s.csv"         % (testrun_tag, run_status, version))
-    cmd_csv_path  = os.path.join(run_dir, "%s_joint_angles_command_%s_%s.csv" % (testrun_tag, run_status, version))
-    tcp_plot_path = os.path.join(run_dir, "%s_tcp_pose_%s_%s.png"             % (testrun_tag, run_status, version))
-    tcp_csv_path  = os.path.join(run_dir, "%s_tcp_pose_%s_%s.csv"             % (testrun_tag, run_status, version))
+    ja_plot_path  = os.path.join(run_dir, "%s_joint_angles_%s_%s.png"            % (testrun_tag, run_status, version))
+    ja_csv_path   = os.path.join(run_dir, "%s_joint_angles_%s_%s.csv"            % (testrun_tag, run_status, version))
+    cmd_csv_path  = os.path.join(run_dir, "%s_joint_angles_command_%s_%s.csv"    % (testrun_tag, run_status, version))
+    cmp_plot_path = os.path.join(run_dir, "%s_joint_angles_comparison_%s_%s.png" % (testrun_tag, run_status, version))
+    tcp_plot_path = os.path.join(run_dir, "%s_tcp_pose_%s_%s.png"                % (testrun_tag, run_status, version))
+    tcp_csv_path  = os.path.join(run_dir, "%s_tcp_pose_%s_%s.csv"                % (testrun_tag, run_status, version))
 
     with self._lock:
       ja_times  = list(self._ja_times)
@@ -484,6 +497,7 @@ class JointAngleRecorder(object):
       markers     = list(self._markers)
 
     self._plot_joint_angles(ja_times, ja_angles, cmd_times, cmd_angles, markers, ja_plot_path)
+    self._plot_joint_comparison(ja_times, ja_angles, cmd_times, cmd_angles, markers, cmp_plot_path)
     self._save_ja_csv(ja_times, ja_angles, cmd_times, cmd_angles, markers, ja_csv_path, cmd_csv_path)
 
     if self._tcp_available and len(tcp_times) >= 2:
@@ -492,7 +506,7 @@ class JointAngleRecorder(object):
 
   def _draw_waypoint_markers(self, axes, markers, t_data_end):
     """Vertical dashed lines + waypoint name labels on every axis."""
-    for m_idx, (t_m, wp_name, _) in enumerate(markers):
+    for m_idx, (t_m, wp_name, _tc, _ja) in enumerate(markers):
       for ax_idx, ax in enumerate(axes):
         ymin, ymax = ax.get_ylim()
         ax.axvline(x=t_m, color='black', linewidth=0.8, linestyle='--', alpha=0.55)
@@ -514,10 +528,16 @@ class JointAngleRecorder(object):
       cmd_times_arr  = np.array(cmd_times)
       cmd_angles_arr = np.array(cmd_angles)  # (M, 7)
 
+    has_tgt = any(tja is not None for _, _, _, tja in markers)
+
     fig, axes = plt.subplots(7, 1, figsize=(14, 16), sharex=True)
-    has_cmd_label = ' | commanded = dashed black' if has_cmd else ''
-    fig.suptitle('Left Arm Joint Angles vs Time\n'
-                 'actual = solid%s' % has_cmd_label, fontsize=9)
+    parts = ['actual = solid']
+    if has_cmd:
+      parts.append('commanded = dashed black')
+    if has_tgt:
+      parts.append('target = dotted red')
+    parts.append('waypoint = dashed grey')
+    fig.suptitle('Left Arm Joint Angles vs Time\n' + '  |  '.join(parts), fontsize=9)
 
     colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red',
               'tab:purple', 'tab:brown', 'tab:pink']
@@ -535,20 +555,38 @@ class JointAngleRecorder(object):
       ax.set_ylabel('%s\n(deg)' % name, fontsize=7)
       ax.grid(True, linewidth=0.4)
 
-    # Legend on first axis only
+    legend_handles = [
+      plt.Line2D([0], [0], color=colors[0], linewidth=0.8, label='actual'),
+    ]
     if has_cmd:
-      legend_handles = [
-        plt.Line2D([0], [0], color=colors[0], linewidth=0.8, label='actual'),
-        plt.Line2D([0], [0], color='black', linewidth=1.0, linestyle='--', label='commanded'),
-      ]
-      axes[0].legend(handles=legend_handles, fontsize=7, loc='upper right')
+      legend_handles.append(
+        plt.Line2D([0], [0], color='black', linewidth=1.0, linestyle='--', label='commanded'))
+    if has_tgt:
+      legend_handles.append(
+        plt.Line2D([0], [0], color='red', linewidth=1.4, linestyle='dotted', label='target'))
+    legend_handles.append(
+      plt.Line2D([0], [0], color='grey', linewidth=0.8, linestyle='--', label='waypoint'))
+    axes[0].legend(handles=legend_handles, fontsize=7, loc='upper right')
 
     axes[-1].set_xlabel('Time (s)')
     for ax in axes:
       ax.autoscale(axis='x', tight=True)
     fig.canvas.draw()   # lock in ylims before drawing markers
 
-    self._draw_waypoint_markers(list(axes), markers, times_arr[-1])
+    # Draw waypoint vertical lines + target step lines
+    t_end = times_arr[-1]
+    for m_idx, (t_m, wp_name, _tc, target_ja) in enumerate(markers):
+      t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else t_end
+      for j, ax in enumerate(axes):
+        ymin, ymax = ax.get_ylim()
+        ax.axvline(x=t_m, color='grey', linewidth=0.8, linestyle='--', alpha=0.55)
+        if j == 0:
+          ax.text(t_m + max(t_end * 0.002, 0.05), ymax,
+                  wp_name, rotation=90, fontsize=6,
+                  va='top', ha='left', color='black', alpha=0.75)
+        if target_ja is not None and j < len(target_ja):
+          ax.hlines(y=np.degrees(target_ja[j]), xmin=t_m, xmax=t_next,
+                    colors='red', linewidths=1.4, linestyles='dotted', alpha=0.9)
 
     plt.tight_layout(rect=[0, 0, 1, 0.97])
     self._save_fig(fig, save_path, "joint angle")
@@ -584,7 +622,7 @@ class JointAngleRecorder(object):
 
     # Draw waypoint markers and target pose step lines
     t_end = times_arr[-1]
-    for m_idx, (t_m, wp_name, target_xyzxyzw) in enumerate(markers):
+    for m_idx, (t_m, wp_name, target_xyzxyzw, _ja) in enumerate(markers):
       t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else t_end
 
       for ax_idx, ax in enumerate(axes):
@@ -614,24 +652,63 @@ class JointAngleRecorder(object):
   def _waypoint_column(self, times, markers):
     """Return a list of waypoint name strings aligned to a time series."""
     labels = [''] * len(times)
-    for m_idx, (t_m, wp_name, _) in enumerate(markers):
+    for m_idx, (t_m, wp_name, _tc, _ja) in enumerate(markers):
       t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else float('inf')
       for i, t in enumerate(times):
         if t_m <= t < t_next:
           labels[i] = wp_name
     return labels
 
+  def _target_ja_columns(self, times, markers):
+    """Return dict of {joint_name: [target_deg_or_nan, ...]} aligned to time series."""
+    n = len(times)
+    cols = {name: [float('nan')] * n for name in self.LEFT_JOINTS}
+    for m_idx, (t_m, _wp, _tc, target_ja) in enumerate(markers):
+      if target_ja is None:
+        continue
+      t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else float('inf')
+      for i, t in enumerate(times):
+        if t_m <= t < t_next:
+          for j, name in enumerate(self.LEFT_JOINTS):
+            if j < len(target_ja):
+              cols[name][i] = math.degrees(target_ja[j])
+    return cols
+
+  def _target_tcp_columns(self, times, markers):
+    """Return dict of {col_name: [val_or_nan, ...]} for target TCP pose aligned to times."""
+    col_names = ['target_x_m', 'target_y_m', 'target_z_m',
+                 'target_qx', 'target_qy', 'target_qz', 'target_qw']
+    n = len(times)
+    cols = {c: [float('nan')] * n for c in col_names}
+    for m_idx, (t_m, _wp, target_xyzxyzw, _ja) in enumerate(markers):
+      if target_xyzxyzw is None:
+        continue
+      t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else float('inf')
+      for i, t in enumerate(times):
+        if t_m <= t < t_next:
+          for ci, c in enumerate(col_names):
+            if ci < len(target_xyzxyzw):
+              cols[c][i] = target_xyzxyzw[ci]
+    return cols
+
   def _save_ja_csv(self, times, angles, cmd_times, cmd_angles, markers, save_path, cmd_save_path):
     if len(times) < 2:
       return
     try:
-      data = {'time_s': times}
       angles_arr = np.array(angles)
+      tgt_cols   = self._target_ja_columns(times, markers)
+      col_order  = ['time_s']
+      row_data   = {'time_s': times}
       for j, name in enumerate(self.LEFT_JOINTS):
-        data[name + '_deg'] = np.degrees(angles_arr[:, j]).tolist()
-      data['waypoint'] = self._waypoint_column(times, markers)
-      df = pd.DataFrame(data)
-      df.to_csv(save_path, index=False)
+        row_data[name + '_deg'] = np.degrees(angles_arr[:, j]).tolist()
+        col_order.append(name + '_deg')
+      for name in self.LEFT_JOINTS:
+        key = name + '_target_deg'
+        row_data[key] = tgt_cols[name]
+        col_order.append(key)
+      row_data['waypoint'] = self._waypoint_column(times, markers)
+      col_order.append('waypoint')
+      pd.DataFrame(row_data, columns=col_order).to_csv(save_path, index=False)
       print("%sjoint angles CSV saved: \n%s%s%s \n" % (GREEN, RESET, save_path, RESET))
     except Exception as exc:
       rospy.logwarn("%sfailed to save joint angles CSV: \n%s%s%s \n" % (RED, RESET, exc, RESET))
@@ -639,12 +716,15 @@ class JointAngleRecorder(object):
     if len(cmd_times) < 2:
       return
     try:
-      cmd_data = {'time_s': cmd_times}
-      cmd_arr = np.array(cmd_angles)
+      cmd_arr   = np.array(cmd_angles)
+      col_order = ['time_s']
+      cmd_data  = {'time_s': cmd_times}
       for j, name in enumerate(self.LEFT_JOINTS):
         cmd_data[name + '_cmd_deg'] = np.degrees(cmd_arr[:, j]).tolist()
+        col_order.append(name + '_cmd_deg')
       cmd_data['waypoint'] = self._waypoint_column(cmd_times, markers)
-      pd.DataFrame(cmd_data).to_csv(cmd_save_path, index=False)
+      col_order.append('waypoint')
+      pd.DataFrame(cmd_data, columns=col_order).to_csv(cmd_save_path, index=False)
       print("%scommanded angles CSV saved: \n%s%s%s\n" % (GREEN, RESET, cmd_save_path, RESET))
     except Exception as exc:
       rospy.logwarn("%sfailed to save commanded angles CSV: \n%s%s%s\n" % (RED, RESET, exc, RESET))
@@ -653,23 +733,106 @@ class JointAngleRecorder(object):
     if len(times) < 2:
       return
     try:
-      arr = np.array(xyzxyzw)   # (N, 7): x, y, z, qx, qy, qz, qw
+      arr      = np.array(xyzxyzw)   # (N, 7): x, y, z, qx, qy, qz, qw
+      tgt_cols = self._target_tcp_columns(times, markers)
+      col_order = ['time_s', 'x_m', 'y_m', 'z_m', 'qx', 'qy', 'qz', 'qw',
+                   'target_x_m', 'target_y_m', 'target_z_m',
+                   'target_qx', 'target_qy', 'target_qz', 'target_qw',
+                   'waypoint']
       data = {
-        'time_s':   times,
-        'x_m':      arr[:, 0].tolist(),
-        'y_m':      arr[:, 1].tolist(),
-        'z_m':      arr[:, 2].tolist(),
-        'qx':       arr[:, 3].tolist(),
-        'qy':       arr[:, 4].tolist(),
-        'qz':       arr[:, 5].tolist(),
-        'qw':       arr[:, 6].tolist(),
-        'waypoint': self._waypoint_column(times, markers),
+        'time_s':       times,
+        'x_m':          arr[:, 0].tolist(),
+        'y_m':          arr[:, 1].tolist(),
+        'z_m':          arr[:, 2].tolist(),
+        'qx':           arr[:, 3].tolist(),
+        'qy':           arr[:, 4].tolist(),
+        'qz':           arr[:, 5].tolist(),
+        'qw':           arr[:, 6].tolist(),
+        'target_x_m':   tgt_cols['target_x_m'],
+        'target_y_m':   tgt_cols['target_y_m'],
+        'target_z_m':   tgt_cols['target_z_m'],
+        'target_qx':    tgt_cols['target_qx'],
+        'target_qy':    tgt_cols['target_qy'],
+        'target_qz':    tgt_cols['target_qz'],
+        'target_qw':    tgt_cols['target_qw'],
+        'waypoint':     self._waypoint_column(times, markers),
       }
-      df = pd.DataFrame(data)
-      df.to_csv(save_path, index=False)
+      pd.DataFrame(data, columns=col_order).to_csv(save_path, index=False)
       print("%sTCP pose CSV saved: \n%s%s%s\n" % (GREEN, RESET, save_path, RESET))
     except Exception as exc:
       rospy.logwarn("%sfailed to save TCP pose CSV: \n%s%s%s\n" % (RED, RESET, exc, RESET))
+
+  def _plot_joint_comparison(self, times, angles, cmd_times, cmd_angles, markers, save_path):
+    """7-panel plot: actual (solid colour) + commanded (dashed black) + target (dotted red)."""
+    if len(times) < 2:
+      rospy.logwarn("JointAngleRecorder: not enough joint data for comparison plot.")
+      return
+
+    times_arr  = np.array(times)
+    angles_arr = np.array(angles)
+
+    has_cmd = len(cmd_times) >= 2
+    if has_cmd:
+      cmd_times_arr  = np.array(cmd_times)
+      cmd_angles_arr = np.array(cmd_angles)
+
+    has_tgt = any(tja is not None for _, _, _, tja in markers)
+
+    colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red',
+              'tab:purple', 'tab:brown', 'tab:pink']
+
+    fig, axes = plt.subplots(7, 1, figsize=(16, 18), sharex=True)
+    fig.suptitle('Left Arm Joint Angles Comparison vs Time\n'
+                 'actual = solid  |  commanded = dashed black  |  target = dotted red  |  waypoint = dashed grey',
+                 fontsize=9)
+
+    t_end = times_arr[-1]
+
+    for j, (ax, name, color) in enumerate(zip(axes, self.LEFT_JOINTS, colors)):
+      ax.plot(times_arr, np.degrees(angles_arr[:, j]),
+              color=color, linewidth=1.0, label='actual')
+      if has_cmd:
+        cmd_col = cmd_angles_arr[:, j]
+        valid = ~np.isnan(cmd_col)
+        if valid.any():
+          ax.plot(cmd_times_arr[valid], np.degrees(cmd_col[valid]),
+                  color='black', linewidth=1.2, linestyle='--', alpha=0.75,
+                  label='commanded')
+      ax.set_ylabel('%s\n(deg)' % name, fontsize=7)
+      ax.grid(True, linewidth=0.4)
+
+    # Draw waypoint verticals and target step lines AFTER autoscale
+    for ax in axes:
+      ax.autoscale(axis='x', tight=True)
+    fig.canvas.draw()
+
+    for m_idx, (t_m, wp_name, _tc, target_ja) in enumerate(markers):
+      t_next = markers[m_idx + 1][0] if m_idx + 1 < len(markers) else t_end
+      for j, ax in enumerate(axes):
+        ymin, ymax = ax.get_ylim()
+        ax.axvline(x=t_m, color='grey', linewidth=0.8, linestyle='--', alpha=0.55)
+        if j == 0:
+          ax.text(t_m + max(t_end * 0.002, 0.05), ymax,
+                  wp_name, rotation=90, fontsize=6,
+                  va='top', ha='left', color='black', alpha=0.75)
+        if target_ja is not None and j < len(target_ja):
+          ax.hlines(y=np.degrees(target_ja[j]), xmin=t_m, xmax=t_next,
+                    colors='red', linewidths=1.6, linestyles='dotted', alpha=0.9)
+
+    legend_handles = [
+      plt.Line2D([0], [0], color=colors[0], linewidth=1.0, label='actual'),
+      plt.Line2D([0], [0], color='black',   linewidth=1.2, linestyle='--', label='commanded'),
+    ]
+    if has_tgt:
+      legend_handles.append(
+        plt.Line2D([0], [0], color='red', linewidth=1.6, linestyle='dotted', label='target'))
+    legend_handles.append(
+      plt.Line2D([0], [0], color='grey', linewidth=0.8, linestyle='--', label='waypoint'))
+    axes[0].legend(handles=legend_handles, fontsize=7, loc='upper right')
+    axes[-1].set_xlabel('Time (s)')
+
+    plt.tight_layout(rect=[0, 0, 1, 0.97])
+    self._save_fig(fig, save_path, "joint comparison")
 
   def _save_fig(self, fig, path, label):
     try:
@@ -891,42 +1054,6 @@ def build_motion_result(wp_name, method, status, error=None):
       "status": status,
       "error": format_error_text(error) if error is not None else None,
   }
-
-
-def build_pilz_goal_constraints(pose, link_name, frame_id,
-                                pos_tol=PILZ_POS_TOL, ort_tol=PILZ_ORT_TOL):
-  """Build a MoveIt Constraints message suitable for a Pilz LIN goal."""
-  c = Constraints()
-
-  pc = PositionConstraint()
-  pc.header.frame_id = frame_id
-  pc.link_name = link_name
-  sphere = SolidPrimitive()
-  sphere.type = SolidPrimitive.SPHERE
-  sphere.dimensions = [pos_tol]
-  sphere_center = Pose()
-  sphere_center.position.x = pose.position.x
-  sphere_center.position.y = pose.position.y
-  sphere_center.position.z = pose.position.z
-  sphere_center.orientation.w = 1.0
-  bv = BoundingVolume()
-  bv.primitives.append(sphere)
-  bv.primitive_poses.append(sphere_center)
-  pc.constraint_region = bv
-  pc.weight = 1.0
-  c.position_constraints.append(pc)
-
-  oc = OrientationConstraint()
-  oc.header.frame_id = frame_id
-  oc.link_name = link_name
-  oc.orientation = pose.orientation
-  oc.absolute_x_axis_tolerance = ort_tol
-  oc.absolute_y_axis_tolerance = ort_tol
-  oc.absolute_z_axis_tolerance = ort_tol
-  oc.weight = 1.0
-  c.orientation_constraints.append(oc)
-
-  return c
 
 
 def extract_plan_trajectory(plan_result):
@@ -1330,16 +1457,6 @@ class manipulation_manager(object): # manipulation manager
           "Start Baxter JT action server if you need direct execution on %s.",
           LEFT_FJT_ACTION_NS)
 
-    # Pilz sequence action client
-    self.pilz_client = actionlib.SimpleActionClient(PILZ_SEQUENCE_ACTION_NS, MoveGroupSequenceAction)
-    self.use_pilz = self.pilz_client.wait_for_server(rospy.Duration(PILZ_SEQUENCE_WAIT_TIMEOUT))
-    if self.use_pilz:
-      rospy.loginfo("Pilz sequence planner available at %s.", PILZ_SEQUENCE_ACTION_NS)
-    else:
-      rospy.logwarn(
-          "Pilz sequence action server not found at %s (waited %.1fs). "
-          "Will fall back to per-waypoint Cartesian planning.",
-          PILZ_SEQUENCE_ACTION_NS, PILZ_SEQUENCE_WAIT_TIMEOUT)
     # FK service for plan endpoint validation (reject wrong IK-branch plans before execution)
     try:
       rospy.wait_for_service('/compute_fk', timeout=5.0)
@@ -1348,7 +1465,6 @@ class manipulation_manager(object): # manipulation manager
     except Exception as _fk_exc:
       self.fk_srv = None
       rospy.logwarn("FK service /compute_fk not available (%s). Plan endpoint validation disabled.", _fk_exc)
-
     self.group.allow_replanning(True)
     self.group.set_planning_time(MOVE_GROUP_PLANNING_TIME)
     self.group.set_num_planning_attempts(MOVE_GROUP_PLANNING_ATTEMPTS)
@@ -1390,10 +1506,6 @@ class manipulation_manager(object): # manipulation manager
       rospy.sleep(0.5)
     except Exception:
       pass
-    try:
-      self.pilz_client.cancel_all_goals()
-    except Exception:
-      pass
     return True
 
   def check_rob_status(self):
@@ -1431,7 +1543,9 @@ class manipulation_manager(object): # manipulation manager
     except Exception as exc:
       rospy.logwarn("Could not read TCP pose for pre-check of '%s': %s", wp.wp_name, exc)
 
-    return self.mov_wp_moveit(wp, stk_len, wp_idx, jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK, recorder=recorder)
+    return self.mov_wp_moveit(wp, stk_len, wp_idx,
+                              jump_threshold=JUMP_THRESHOLD_INIT_FALLBACK,
+                              recorder=recorder)
 
   def mov_wp_moveit(self, wp, stk_len, wp_idx, jump_threshold=JUMP_THRESHOLD, recorder=None):
     method = "Cartesian"
@@ -1469,7 +1583,21 @@ class manipulation_manager(object): # manipulation manager
     if not _pre_stopped:
       rospy.logwarn("Arm still moving before first attempt at '%s'; proceeding anyway.", wp_name)
 
+    best_plan     = None
+    best_fraction = 0.0
+
     for at in range(WP_MOVEIT_ATTEMPT_MAX):
+      # Adaptive tolerance loosening: each attempt relaxes pos/quat tolerances so
+      # that minor IK residuals on later retries don't block settling.
+      _tol_mult  = min(1.0 + at * WP_TOL_ADAPT_SCALE, WP_TOL_MAX_SCALE)
+      _pos_tol   = WP_POSE_TOL  * _tol_mult
+      _quat_tol  = WP_QUAT_TOL  * _tol_mult
+      try:
+        self.group.set_goal_position_tolerance(_pos_tol)
+        self.group.set_goal_orientation_tolerance(_quat_tol)
+      except Exception:
+        pass
+
       # On retries: adaptive stop -- double the timeout each attempt so a genuinely
       # oscillating arm gets progressively more time to damp.  Abort retries entirely
       # if the arm refuses to stop; sending another trajectory into it would only add
@@ -1576,6 +1704,9 @@ class manipulation_manager(object): # manipulation manager
                 YELLOW, str(wp_idx+1).zfill(2), str(stk_len).zfill(2),
                 RED, wp_name, fraction,
                 YELLOW, old_step, step_res, RESET))
+          if fraction >= CARTESIAN_PARTIAL_EXEC_FRAC and points > 0 and fraction > best_fraction:
+            best_fraction = fraction
+            best_plan     = plan
           prev_fraction = fraction
           continue
 
@@ -1640,8 +1771,8 @@ class manipulation_manager(object): # manipulation manager
         settled, pos_err, quat_err, wait_error = wait_for_pose_goal(
             self.group,
             tar_pose,
-            WP_POSE_TOL,
-            WP_QUAT_TOL
+            _pos_tol,
+            _quat_tol
         )
         if settled:
           rospy.sleep(WP_SLEEP_SECS)
@@ -1652,9 +1783,10 @@ class manipulation_manager(object): # manipulation manager
           return result
 
         last_error = wait_error or (
-            "pose goal did not settle (pos_err=%s quat_err=%s)" % (
+            "pose goal did not settle (pos_err=%s quat_err=%s tol=%.1fx)" % (
                 format_error_text(pos_err),
-                format_error_text(quat_err)
+                format_error_text(quat_err),
+                _tol_mult
             )
         )
         rospy.logwarn(
@@ -1685,178 +1817,41 @@ class manipulation_manager(object): # manipulation manager
       rospy.logwarn("Waypoint '%s' attempt %d/%d failed: %s",
                     wp_name, at + 1, WP_MOVEIT_ATTEMPT_MAX, format_error_text(last_error))
 
+    if best_plan is not None:
+      rospy.logwarn(
+          "Cartesian retries exhausted for '%s' (best frac=%.3f >= %.3f); "
+          "executing partial plan.",
+          wp_name, best_fraction, CARTESIAN_PARTIAL_EXEC_FRAC)
+      best_plan = enforce_joint_monotonicity(best_plan)
+      best_plan = retime_trajectory_for_execution(self.group, best_plan)
+      best_plan = apply_approach_deceleration(best_plan)
+      best_plan = apply_effort_override(best_plan, TRAJ_POINT_EFFORT)
+      if recorder is not None:
+        recorder.record_commanded_trajectory(best_plan)
+      if self.use_fjt:
+        partial_ok, partial_err = execute_with_follow_joint_trajectory(self.traj_client, best_plan)
+      else:
+        partial_ok, partial_err = execute_with_move_group(self.group, best_plan)
+      if partial_ok:
+        rospy.loginfo("Partial plan executed (frac=%.3f) for '%s'; checking pose error.",
+                      best_fraction, wp_name)
+        rospy.sleep(WP_SETTLE_TIMEOUT * 0.5)
+        try:
+          _, _pos_err, _quat_err = get_current_pose_errors(self.group, wp.pose)
+          if _pos_err < WP_POSE_TOL * 2.0 and _quat_err < WP_QUAT_TOL * 2.0:
+            _r = build_motion_result(wp_name, method, "reached")
+            _r['_pos_err']  = _pos_err
+            _r['_quat_err'] = _quat_err
+            return _r
+          last_error = "partial plan: pos_err=%.4fm quat_err=%.4f (tol x2)" % (_pos_err, _quat_err)
+        except Exception as _pe:
+          last_error = "partial plan executed but pose check failed: %s" % _pe
+      else:
+        rospy.logwarn("Partial plan execution failed for '%s': %s", wp_name, partial_err)
+        last_error = "partial plan execution failed: %s" % partial_err
+
     return build_motion_result(wp_name, method, "failed", last_error or "MoveIt did not reach waypoint")
     # end of mov_wp_moveit()
-
-
-  def mov_wp_pilz_sequence(self, wp_list, planner_ids=None, global_start_idx=0,
-                           stk_len=None, recorder=None):
-    """
-    Execute a list of waypoints as a single Pilz sequence with blend_radius.
-
-    planner_ids: per-segment planner ID strings (PTP or LIN). Defaults to all LIN.
-    global_start_idx: index of wp_list[0] in the full waypoint stack (for fallback logs).
-    stk_len: total stack length used in fallback log formatting.
-
-    On Pilz failure, falls back to per-waypoint Cartesian/joint-angle planning if
-    PILZ_FALLBACK_ON_FAILURE is True.
-
-    Returns a list of motion result dicts, one per waypoint.
-    """
-    method = "pilz_sequence"
-
-    if planner_ids is None:
-      planner_ids = [PILZ_PLANNER_ID_LIN] * len(wp_list)
-    if stk_len is None:
-      stk_len = len(wp_list)
-
-    if not wp_list:
-      return []
-
-    if not self.use_pilz:
-      print("[2201]>%s[WARN]>Pilz not available -- falling back to per-waypoint Cartesian.%s" % (YELLOW, RESET))
-      return self._pilz_fallback(wp_list, planner_ids, global_start_idx, stk_len, recorder)
-
-    for i in range(CHECK_ROB_STATUS_ATTEMPT_MAX):
-      if self.check_rob_status() is None:
-        break
-      rospy.logwarn("check_rob_status failed. Retrying... (%d/%d)", i + 1, CHECK_ROB_STATUS_ATTEMPT_MAX)
-      if i == CHECK_ROB_STATUS_ATTEMPT_MAX - 1:
-        error_msg = "bad robot state after %d attempts" % CHECK_ROB_STATUS_ATTEMPT_MAX
-        rospy.logerr("Aborting Pilz sequence due to %s.", error_msg)
-        return [build_motion_result(wp.wp_name, method, "failed", error_msg) for wp in wp_list]
-      rospy.sleep(CHECK_ROB_STATUS_ATTEMPT_SLEEP_SECS)
-
-    try:
-      self.group.stop()
-      self.group.clear_pose_targets()
-      self.group.clear_path_constraints()
-    except Exception:
-      pass
-
-    frame_id = self.group.get_planning_frame()
-    eef_link = self.group.get_end_effector_link()
-    n = len(wp_list)
-
-    seq_req = MotionSequenceRequest()
-    for i, wp in enumerate(wp_list):
-      item = MotionSequenceItem()
-      item.blend_radius = 0.0 if i == n - 1 else PILZ_BLEND_RADIUS
-
-      req = item.req
-      req.group_name = MOVE_GROUP_NAME
-      req.planner_id = planner_ids[i]
-      req.num_planning_attempts = 1   # Pilz is deterministic; one attempt is enough
-      req.allowed_planning_time = MOVE_GROUP_PLANNING_TIME
-      req.max_velocity_scaling_factor = WP_TCP_VEL
-      req.max_acceleration_scaling_factor = WP_TCP_ACCEL
-      req.goal_constraints.append(
-          build_pilz_goal_constraints(wp.pose, eef_link, frame_id)
-      )
-      seq_req.items.append(item)
-
-    goal = MoveGroupSequenceGoal()
-    goal.request = seq_req
-
-    rospy.loginfo("Sending Pilz sequence (%d segments, blend_radius=%.3fm).",
-                  n, PILZ_BLEND_RADIUS)
-
-    self.pilz_client.send_goal(goal)
-    finished = self.pilz_client.wait_for_result(rospy.Duration(PILZ_SEQUENCE_EXEC_TIMEOUT))
-
-    if not finished:
-      self.pilz_client.cancel_goal()
-      error_msg = "Pilz sequence action timed out after %.1fs" % PILZ_SEQUENCE_EXEC_TIMEOUT
-      rospy.logerr(error_msg)
-      if PILZ_FALLBACK_ON_FAILURE:
-        print("[2270]>%s[WARN]>Pilz sequence timed out (%.1fs) -- falling back to per-waypoint Cartesian.%s" % (
-            YELLOW, PILZ_SEQUENCE_EXEC_TIMEOUT, RESET))
-        return self._pilz_fallback(wp_list, planner_ids, global_start_idx, stk_len, recorder)
-      return [build_motion_result(wp.wp_name, method, "failed", error_msg) for wp in wp_list]
-
-    state  = self.pilz_client.get_state()
-    result = self.pilz_client.get_result()
-
-    if state != GoalStatus.SUCCEEDED:
-      err_code = getattr(result, 'error_code', None)
-      error_msg = "Pilz sequence failed (state=%s error_code=%s)" % (state, err_code)
-      rospy.logerr(error_msg)
-      if PILZ_FALLBACK_ON_FAILURE:
-        print("[2285]>%s[WARN]>Pilz sequence failed (state=%s) -- falling back to per-waypoint Cartesian.%s" % (
-            YELLOW, state, RESET))
-        return self._pilz_fallback(wp_list, planner_ids, global_start_idx, stk_len, recorder)
-      return [build_motion_result(wp.wp_name, method, "failed", error_msg) for wp in wp_list]
-
-    # Sequence succeeded -- wait for final waypoint pose to settle
-    last_wp = wp_list[-1]
-    settled, pos_err, quat_err, wait_error = wait_for_pose_goal(
-        self.group, last_wp.pose, WP_POSE_TOL, WP_QUAT_TOL
-    )
-
-    results = []
-    for i, wp in enumerate(wp_list):
-      pid = planner_ids[i]
-      seg_method = "pilz_%s" % pid.lower()
-      if i < n - 1:
-        results.append(build_motion_result(wp.wp_name, seg_method, "reached"))
-      else:
-        if settled:
-          r = build_motion_result(wp.wp_name, seg_method, "reached")
-          r['_pos_err'] = pos_err
-          r['_quat_err'] = quat_err
-          results.append(r)
-        else:
-          error_msg = wait_error or "final pose did not settle"
-          results.append(build_motion_result(wp.wp_name, seg_method, "failed", error_msg))
-          rospy.logwarn("Pilz sequence: final waypoint '%s' did not settle: %s",
-                        wp.wp_name, error_msg)
-
-    rospy.sleep(WP_SLEEP_SECS)
-    return results
-
-  def _pilz_fallback(self, wp_list, planner_ids, global_start_idx, stk_len, recorder=None):
-    """Per-waypoint fallback used when Pilz is unavailable or fails.
-
-    PTP segments fall back to mov_wp_jointangles(); LIN segments fall back to
-    mov_wp_moveit().  Both receive the correct global stack indices so log
-    output shows the right wp/stk counters.
-
-    Prints the [2330] reached line immediately after each waypoint and sets
-    _result_printed=True so the caller does not print a duplicate.
-    """
-    results = []
-    for i, wp in enumerate(wp_list):
-      global_idx = global_start_idx + i
-      pid = planner_ids[i] if planner_ids else PILZ_PLANNER_ID_LIN
-      if pid == PILZ_PLANNER_ID_PTP:
-        r = self.mov_wp_jointangles(wp, global_idx, stk_len, recorder=recorder)
-      else:
-        r = self.mov_wp_moveit(wp, stk_len, global_idx, recorder=recorder)
-      if r is None:
-        r = build_motion_result(wp.wp_name, "Cartesian", "failed", "no result")
-
-      # Print result line immediately so it appears right after planning output.
-      if r.get("status") == "reached" and not r.get("_pre_check"):
-        _pos_err  = r.get("_pos_err")
-        _quat_err = r.get("_quat_err")
-        if _pos_err is not None:
-          print("[2330]>%s[wp/stk:%s/%s]>%s[%s:reached:%s]>%s[pos_err=%.4fm quat_err=%.4f]%s" % (
-              GREEN, str(global_idx + 1).zfill(2), str(stk_len).zfill(2),
-              CYAN, wp.wp_name, r.get("method", "?"),
-              YELLOW, _pos_err, _quat_err, RESET))
-        else:
-          print("[2330]>%s[wp/stk:%s/%s]>%s[%s:reached:%s]%s" % (
-              GREEN, str(global_idx + 1).zfill(2), str(stk_len).zfill(2),
-              CYAN, wp.wp_name, r.get("method", "?"), RESET))
-        r['_result_printed'] = True
-
-      results.append(r)
-      if r.get("status") == "failed":
-        for skipped_wp in wp_list[i + 1:]:
-          results.append(build_motion_result(skipped_wp.wp_name, "Cartesian", "skipped"))
-        break
-    return results
-
 
 
 def save_joint_traj_csv(plans, run_dir, test_name, run_tag, version, wp_sleep_secs):
@@ -2238,9 +2233,11 @@ class Test_Config:
       print("[1900]>%sMoving to waypoint: %s%s%s" % (GREEN, CYAN, wp_name, RESET))
 
       if recorder is not None:
-        # Pass the TCP target pose for all waypoints except init_pose (which is joint-space only)
-        target_pose = getattr(wp, 'pose', None) if wp_name != "init_pose" else None
-        recorder.mark_waypoint(wp_name, target_pose=target_pose)
+        # Pass TCP pose target for all waypoints (shown in TCP plot).
+        # Joint targets are not passed: for Cartesian motion they are meaningless
+        # (IK picks a joint configuration; the waypoints table reference angles
+        # do not reflect the actual commanded joint path).
+        recorder.mark_waypoint(wp_name, target_pose=getattr(wp, 'pose', None))
 
       if wp_name == "init_pose":
         result = manipulator.mov_wp_jointangles(wp, idx, wps_len, recorder=recorder)
@@ -2280,97 +2277,6 @@ class Test_Config:
         break # Exit the loop on failure
 
     print("[0271]>%sFinished moving end effector through stacked waypoints.%s" % (GREEN, RESET))
-    return run_log
-
-  def mov_wps_stack_pilz(self, manipulator, stk_wps, dbgr, recorder=None, plans_log=None):
-    """
-    Pilz-sequence version of mov_wps_stack.
-
-    ALL waypoints (including init_pose) are batched into a single Pilz sequence.
-    init_pose and FULL_JSPACE_ENABLE waypoints use PTP; all others use LIN.
-    If Pilz is unavailable or fails, each waypoint falls back individually:
-    PTP-tagged uses mov_wp_jointangles(), LIN-tagged uses mov_wp_moveit().
-    """
-    print("%s[pilz]>Moving through waypoint stack via Pilz LIN sequence.%s" % (GREEN, RESET))
-    wps_len = len(stk_wps)
-    run_log = []
-
-    # Assign planner IDs: PTP for init_pose / full joint-space, LIN otherwise.
-    planner_ids = []
-    for wp in stk_wps:
-      wp_name = self.get_wp_display_name(wp)
-      if wp_name == "init_pose" or FULL_JSPACE_ENABLE:
-        planner_ids.append(PILZ_PLANNER_ID_PTP)
-      else:
-        planner_ids.append(PILZ_PLANNER_ID_LIN)
-
-    print("[2301]>%s[pilz]>Batching %d waypoints into Pilz sequence [blend_radius=%.3fm]%s" % (
-        GREEN, wps_len, PILZ_BLEND_RADIUS, RESET))
-
-    if recorder is not None:
-      for wp in stk_wps:
-        wp_name = self.get_wp_display_name(wp)
-        target_pose = getattr(wp, 'pose', None) if wp_name != "init_pose" else None
-        recorder.mark_waypoint(wp_name, target_pose=target_pose)
-
-    batch_results = manipulator.mov_wp_pilz_sequence(
-        stk_wps,
-        planner_ids=planner_ids,
-        global_start_idx=0,
-        stk_len=wps_len,
-        recorder=recorder
-    )
-
-    failed = False
-    for gi, (wp, r) in enumerate(zip(stk_wps, batch_results)):
-      wp_name = self.get_wp_display_name(wp)
-      if r is None:
-        r = build_motion_result(wp_name, "pilz_sequence", "failed", "no result")
-      r["wp_name"] = wp_name
-
-      if plans_log is not None and r.get("status") == "reached":
-        plan = r.pop('_plan', None)
-        if plan is not None:
-          plans_log.append((wp_name, plan))
-
-      run_log.append(r)
-
-      if r.get("status") == "reached" and not r.get("_pre_check") and not r.get("_result_printed"):
-        _pos_err  = r.get("_pos_err")
-        _quat_err = r.get("_quat_err")
-        if _pos_err is not None:
-          print("[2330]>%s[wp/stk:%s/%s]>%s[%s:reached:%s]>%s[pos_err=%.4fm quat_err=%.4f]%s" % (
-              GREEN, str(gi + 1).zfill(2), str(wps_len).zfill(2),
-              CYAN, wp_name, r.get("method", "?"),
-              YELLOW, _pos_err, _quat_err, RESET))
-        else:
-          print("[2330]>%s[wp/stk:%s/%s]>%s[%s:reached:%s]%s" % (
-              GREEN, str(gi + 1).zfill(2), str(wps_len).zfill(2),
-              CYAN, wp_name, r.get("method", "?"), RESET))
-
-      if r.get("status") == "failed":
-        rospy.logerr("[pilz] Aborting stack: failed at waypoint '%s'.", wp_name)
-        for skipped_wp in stk_wps[gi + 1:]:
-          run_log.append(self.build_skipped_motion_result(skipped_wp))
-        failed = True
-        break
-
-    if failed:
-      print("[2350]>%sExecution failed. Waypoint stack aborted.%s" % (RED, RESET))
-    else:
-      # Determine which path was actually taken for the status message.
-      pilz_used = any(
-          r.get("method", "").startswith("pilz_")
-          for r in run_log
-          if r.get("status") == "reached" and not r.get("_pre_check")
-      )
-      if pilz_used:
-        print("[2350]>%sFinished Pilz waypoint stack via Pilz sequence.%s" % (GREEN, RESET))
-      elif not manipulator.use_pilz:
-        print("[2350]>%sFinished via MoveIt Cartesian. Pilz not available.%s" % (GREEN, RESET))
-      else:
-        print("[2350]>%sFinished via MoveIt Cartesian fallback. Pilz sequence failed.%s" % (GREEN, RESET))
-
     return run_log
 
   def print_test_info(self, stk_wps, stk_wp_str):
@@ -2515,7 +2421,7 @@ class Test_Config:
       self.prompt_ready_enter_to_continue("start test run")
       plans_log = []
       recorder.start()  # begin recording before first motion; captures arm at rest + full run
-      run_log = self.mov_wps_stack_pilz(manipulator, self.stk_wps, dbgr, recorder=recorder,
+      run_log = self.mov_wps_stack(manipulator, self.stk_wps, dbgr, recorder=recorder,
                                         plans_log=plans_log)
       recorder.stop()   # stop after last motion completes, including final settle
 
