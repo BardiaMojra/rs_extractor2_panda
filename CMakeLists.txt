@@ -166,8 +166,17 @@ include_directories(
 
 catkin_install_python(PROGRAMS
   scripts/rs_rgb_extractor.py
+  scripts/rs_sync_rgb_extractor.py
   scripts/rs_depth_extractor.py
-  scripts/rob_st_extractor.py
+  scripts/rs_sync_pcd_extractor.py
+  scripts/rs_pcd_extractor.py
+  scripts/rs_ply_extractor.py
+  scripts/rob_sync_jst_extractor.py
+  scripts/rob_sync_lee_extractor.py
+  scripts/rob_jointstate_extractor.py
+  scripts/rob_leftendpoint_state_extractor.py
+  scripts/rob_digio_extractor.py
+  scripts/panda_init_pos.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
