@@ -1,0 +1,136 @@
+joint trajectory CSV saved (343 rows):
+/home/smerx/bags/dataset_session_001/test_001/r001/test_001_r001_joint_traj_v042.csv
+
+joint angle plot saved:
+/home/smerx/bags/dataset_session_001/test_001/r001/test_001_r001_joint_angles_successful_v042.png
+
+joint angles CSV saved:
+/home/smerx/bags/dataset_session_001/test_001/r001/test_001_r001_joint_angles_successful_v042.csv
+
+commanded angles CSV saved:
+/home/smerx/bags/dataset_session_001/test_001/r001/test_001_r001_joint_angles_command_successful_v042.csv
+
+TCP pose plot saved:
+/home/smerx/bags/dataset_session_001/test_001/r001/test_001_r001_tcp_pose_successful_v042.png
+
+TCP pose CSV saved:
+/home/smerx/bags/dataset_session_001/test_001/r001/test_001_r001_tcp_pose_successful_v042.csv
+
+
+and here is the general output file format:
+[output directory]/t[test number, e.g. 001]_r[test run number, e.g. 001]_[data to be saved, either joint_traj, joint_angles, joint_angles_commands, or tcp_pose]_[successful or failed]_v[script version number (retrieved from script file name, e.g. 042)].[csv or png]
+
+
+
+
+
+So every time I mentioned waypoint stack, this is what I am talking about from the loaded config, stacked_wps, which is the following:
+
+   waypoints:
+      (init_pose),
+      (c2),
+      (r3),
+      (c2),
+      (r3),
+      (c2),
+      (r3),
+      (init_pose)
+
+the test run output is currently the following,
+[BYPASS]> start test run -- auto-confirming in 3.0s (Ctrl+C to abort)
+[pilz]>Moving through waypoint stack via Pilz LIN sequence.
+[pilz]>[wp/stk:01/08]>[init_pose: joint-angle move]
+[1360]>[wp/stk:01/08]>[init:--]>[already reached (pos_err=0.0045m quat_err=0.0066)]
+[pilz]>Batching 6 waypoints into Pilz LIN sequence (blend_radius=0.020m).
+[WARN] [1779310176.115970, 1773.735000]: Pilz not available -- falling back to per-waypoint Cartesian.
+[1574]>[wp/stk:01/06]>[c2:1/5]>[frac=1.000 pts=28 pos_err=0.1330m quat_err=0.0066]
+[1574]>[wp/stk:02/06]>[r3:1/5]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[1574]>[wp/stk:03/06]>[c2:1/5]>[frac=1.000 pts=63 pos_err=0.3065m quat_err=0.0063]
+[1574]>[wp/stk:04/06]>[r3:1/5]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[1574]>[wp/stk:05/06]>[c2:1/5]>[frac=1.000 pts=63 pos_err=0.3065m quat_err=0.0063]
+[1574]>[wp/stk:06/06]>[r3:1/5]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[pilz]>[wp/stk:02/08]>[c2: reached via moveit]>[pos_err=0.3065m quat_err=0.0063]
+[pilz]>[wp/stk:03/08]>[r3: reached via moveit]>[pos_err=0.0045m quat_err=0.0063]
+[pilz]>[wp/stk:04/08]>[c2: reached via moveit]>[pos_err=0.3065m quat_err=0.0063]
+[pilz]>[wp/stk:05/08]>[r3: reached via moveit]>[pos_err=0.0045m quat_err=0.0063]
+[pilz]>[wp/stk:06/08]>[c2: reached via moveit]>[pos_err=0.3065m quat_err=0.0063]
+[pilz]>[wp/stk:07/08]>[r3: reached via moveit]>[pos_err=0.0045m quat_err=0.0063]
+[pilz]>[wp/stk:08/08]>[init_pose: joint-angle move]
+[1574]>[wp/stk:08/08]>[init:1/5]>[frac=1.000 pts=40 pos_err=0.1926m quat_err=0.0063]
+[pilz]>Finished Pilz waypoint stack.
+
+
+but it should be following, with description in paranthesis () being for your understanding:
+
+(keep in mind init_pose or init also has its own waypoint motion planning and execution separately as a redundancy measure as it also included at the beginning and end of the waypoint stack)
+
+[BYPASS]> start test run -- auto-confirming in 3.0s (Ctrl+C to abort)
+[pilz]>Moving through waypoint stack via Pilz LIN sequence.
+[(some unique line number)]>[pilz]>Batching 8 waypoints into Pilz LIN sequence [blend_radius=0.020m] (use Pilz sequence at the beginning of the stack, if sequence fails, you can use it for waypoint to waypoint as well)
+[(unique line number for debugging purposes)]>[wp/stk:01/08]>[init:01/05(attempt 1 of 5)]>[(motion planner method, either Cartesian, joint angles, or pilz, or other method but be clear)]>[frac=1.000 pts=28 pos_err=0.1330m quat_err=0.0066 (errors meta data and planner fraction)]
+[1360]>[wp/stk:01/08]>[init:--(no planner needed since already reached)]>[already reached]>[pos_err=0.0045m quat_err=0.0066 (this is the error meta data)]
+[(some unique line number)]>[WARN]:Pilz not available -- falling back to per-waypoint Cartesian. (this should be in yellow)
+(if Cartesian fails, print similar message to above and use joint angles instead)
+[1574]>[wp/stk:02/08 (this should be 8 not 6, I dont understand where you got 6 from)]>[c2:1/5]>[(motion planner method, either Cartesian, joint angles, or pilz)]>[frac=1.000 pts=28 pos_err=0.1330m quat_err=0.0066]
+[(some unique line number)]>[wp/stk:02/08]>[c2:reached via (moveit Cartesian, moveit joint angle or pilz, or other methods but be clear)]>[pos_err=0.3065m quat_err=0.0063]
+(... and so on. Note that FOR EACH WAYPOINT there is a line right before planning and execution, another line if planner failed, then next attempt, and so on. There is a line that shows the WAYPOINT was reached via what method and what the error is after execution. )
+(... so on for all the way points...)
+[(some unique line number)]>[pilz]>Finished Pilz waypoint stack via pilz sequence. (if pilz sequence was successfully planned and executed.)
+(or)
+[(some unique line number)]>Finished executing waypoint stack.
+(or)
+[(some unique line number)]>Execution failed due to (error message, this should be rare since we have a lot of redundancy).
+
+
+
+
+this is the current output which as some issues.
+
+[BYPASS]> start test run -- auto-confirming in 3.0s (Ctrl+C to abort)
+[pilz]>Moving through waypoint stack via Pilz LIN sequence.
+[2301]>[pilz]>Batching 8 waypoints into Pilz sequence [blend_radius=0.020m]
+[2201]>[WARN]>Pilz not available -- falling back to per-waypoint Cartesian.
+[1360]>[wp/stk:01/08]>[init:--]>[already reached]>[pos_err=0.0046m quat_err=0.0066]
+[1574]>[wp/stk:02/08]>[c2:1/5]>[Cartesian]>[frac=1.000 pts=28 pos_err=0.1331m quat_err=0.0066]
+[1574]>[wp/stk:03/08]>[r3:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[1574]>[wp/stk:04/08]>[c2:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3065m quat_err=0.0063]
+[1574]>[wp/stk:05/08]>[r3:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[1574]>[wp/stk:06/08]>[c2:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3065m quat_err=0.0063]
+[1574]>[wp/stk:07/08]>[r3:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[1574]>[wp/stk:08/08]>[init:1/5]>[Cartesian]>[frac=1.000 pts=40 pos_err=0.1926m quat_err=0.0063]
+[2330]>[wp/stk:02/08]>[c2:reached via moveit]>[pos_err=0.0053m quat_err=0.0068]
+[2330]>[wp/stk:03/08]>[r3:reached via moveit]>[pos_err=0.0045m quat_err=0.0063]
+[2330]>[wp/stk:04/08]>[c2:reached via moveit]>[pos_err=0.0053m quat_err=0.0068]
+[2330]>[wp/stk:05/08]>[r3:reached via moveit]>[pos_err=0.0045m quat_err=0.0063]
+[2330]>[wp/stk:06/08]>[c2:reached via moveit]>[pos_err=0.0053m quat_err=0.0068]
+[2330]>[wp/stk:07/08]>[r3:reached via moveit]>[pos_err=0.0045m quat_err=0.0063]
+[2330]>[wp/stk:08/08]>[init_pose:reached via moveit]>[pos_err=0.0046m quat_err=0.0067]
+[2350]>Finished Pilz waypoint stack via pilz sequence.
+
+The following would be the correct output. REACHED VIA [method] should be printed right after each waypoint is reached and before planning the next waypoint.
+
+[BYPASS]> start test run -- auto-confirming in 3.0s (Ctrl+C to abort)
+[pilz]>Moving through waypoint stack via Pilz LIN sequence.
+[2301]>[pilz]>Batching 8 waypoints into Pilz sequence [blend_radius=0.020m]
+[2201]>[WARN]>Pilz not available -- falling back to per-waypoint Cartesian.
+[1360]>[wp/stk:01/08]>[init:--]>[already reached]>[pos_err=0.0046m quat_err=0.0066]
+[1574]>[wp/stk:02/08]>[c2:1/5]>[Cartesian]>[frac=1.000 pts=28 pos_err=0.1331m quat_err=0.0066]
+[2330]>[wp/stk:02/08]>[c2:reached via Cartesian]>[pos_err=0.0053m quat_err=0.0068]
+[1574]>[wp/stk:03/08]>[r3:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[2330]>[wp/stk:03/08]>[r3:reached via Cartesian]>[pos_err=0.0045m quat_err=0.0063]
+[1574]>[wp/stk:04/08]>[c2:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3065m quat_err=0.0063]
+[2330]>[wp/stk:04/08]>[c2:reached via Cartesian]>[pos_err=0.0053m quat_err=0.0068]
+[1574]>[wp/stk:05/08]>[r3:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[2330]>[wp/stk:05/08]>[r3:reached via Cartesian]>[pos_err=0.0045m quat_err=0.0063]
+[1574]>[wp/stk:06/08]>[c2:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3065m quat_err=0.0063]
+[2330]>[wp/stk:06/08]>[c2:reached via Cartesian]>[pos_err=0.0053m quat_err=0.0068]
+[1574]>[wp/stk:07/08]>[r3:1/5]>[Cartesian]>[frac=1.000 pts=63 pos_err=0.3079m quat_err=0.0068]
+[2330]>[wp/stk:07/08]>[r3:reached via Cartesian]>[pos_err=0.0045m quat_err=0.0063]
+[1574]>[wp/stk:08/08]>[init:1/5]>[Cartesian]>[frac=1.000 pts=40 pos_err=0.1926m quat_err=0.0063]
+[2330]>[wp/stk:08/08]>[init_pose:reached via moveit Cartesian (?)]>[pos_err=0.0046m quat_err=0.0067]
+[2350]>Finished via MoveIt Cartesian. Pilz Sequence and Pilz waypoint not avaialbe.
+
+
+Please fix it.
+
+When you say REACHED VIA MOVEIT, specify what moveit method you used.
