@@ -59,7 +59,7 @@
 
     <!-- Fake transform from world origin to robot origin (base) -->
     <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
-    <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
+    <!-- <include file="$(find rs_extractor2_panda)/launch/extract.launch" /> -->
 
     <!--
     /camera/color/camera_info
@@ -74,22 +74,22 @@
     /rosout_agg
     /tf -->
 
-    <!-- <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" args="- -file $(arg sav_path)"/> -->
+    <!-- <node name="depth_extr" pkg="rs_extractor2_panda" type="rs_depth_extractor.py" args="- -file $(arg sav_path)"/> -->
 
 
-    <node name="rgb_extr" pkg="rs_extractor2" type="rs_pcd_extractor.py"
+    <node name="rgb_extr" pkg="rs_extractor2_panda" type="rs_pcd_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="cam_pcd_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
+    <node name="cam_pcd_extr" pkg="rs_extractor2_panda" type="rs_rgb_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <!-- <node name="rob_digio_extr" pkg="rs_extractor2" type="rob_digio_extractor.py"
+    <!-- <node name="rob_digio_extr" pkg="rs_extractor2_panda" type="rob_digio_extractor.py"
     args="-sp $(arg sav_path)"/> -->
 
-    <node name="rob_jointstate_extr" pkg="rs_extractor2" type="rob_jointstate_extractor.py"
+    <node name="rob_jointstate_extr" pkg="rs_extractor2_panda" type="rob_jointstate_extractor.py"
     args="-sp $(arg sav_path)"/>
 
-    <node name="rob_leftendpoint_extr" pkg="rs_extractor2" type="rob_leftendpoint_state_extractor.py"
+    <node name="rob_leftendpoint_extr" pkg="rs_extractor2_panda" type="rob_leftendpoint_state_extractor.py"
     args="-sp $(arg sav_path)"/>
 
 
@@ -102,10 +102,10 @@
      <!-- <node pkg="rosbag" type="record" name="rosbag_record_cam"
        args="record -o /tmp/hrp2-cameras /wide/left/image_raw /wide/left/camera_info    /wide/right/image_raw /wide/right/camera_info /narrow/left/image_raw /narrow/left/camera_info    /narrow/right/image_raw /narrow/right/camera_info"
        if="$(arg record_cameras)" /> -->
-    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
+    <!-- <node name="rob_st_extr" pkg="rs_extractor2_panda" type="baxter_st_extractor.py" /> -->
 
     <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
-    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
+    <!-- <node name="rob_st_extr" pkg="rs_extractor2_panda" type="baxter_st_extractor.py"
     args="- -file $(arg sav_path)"/> -->
 
   </group>

@@ -1,102 +1,32 @@
 <launch>
-  <arg name="serial_no"             default=""/>
-  <arg name="json_file_path"        default=""/>
-  <arg name="camera"                default="camera"/>
-  <arg name="tf_prefix"           default="$(arg camera)"/>
-  <arg name="external_manager"    default="false"/>
-  <arg name="manager"             default="realsense2_camera_manager"/>
-
-  <!-- <group ns="$(arg camera)">
-    <include file="$(find realsense2_camera)/launch/includes/nodelet.launch.xml">
-      <arg name="serial_no"         value="$(arg serial_no)"/>
-      <arg name="json_file_path"    value="$(arg json_file_path)"/>
-      <arg name="depth_width"       value="640"/>
-      <arg name="depth_height"      value="480"/>
-      <arg name="depth_fps"         value="30"/>
-      <arg name="color_width"       value="640"/>
-      <arg name="color_height"      value="480"/>
-      <arg name="color_fps"         value="30"/>
-      <arg name="enable_depth"      value="true"/>
-      <arg name="enable_color"      value="true"/>
-      <arg name="enable_infra1"     value="false"/>
-      <arg name="enable_infra2"     value="false"/>
-      <arg name="enable_fisheye"    value="false"/>
-      <arg name="enable_gyro"       value="false"/>
-      <arg name="enable_accel"      value="false"/>
-      <arg name="enable_pointcloud" value="true"/>
-      <arg name="enable_sync"       value="true"/>
-      <arg name="tf_prefix"         value="$(arg camera)"/>
-    </include>
-  </group>  -->
+  <!-- ================================================================
+       Panda + RealSense data extractor launch
+       Trigger keyframes by publishing: rostopic pub /panda/trigger std_msgs/Bool "data: true"
+       Topics captured:
+         /joint_states              (sensor_msgs/JointState)
+         /panda/trigger             (std_msgs/Bool)  - EE pose & joint state trigger
+         /camera/color/image_raw    (sensor_msgs/Image)
+         /camera/depth/color/points (sensor_msgs/PointCloud2)
+         TF: panda_link0 -> panda_EE
+       ================================================================ -->
 
   <group>
     <!-- test config -->
-    <arg name="test_ID" default="test_002_bt-bb_r004" />
+    <arg name="test_ID" default="test_001_panda" />
     <arg name="test_dir" value="/home/smerx/bag_out/"/>
     <arg name="sav_path" value="$(arg test_dir)$(arg test_ID)"/>
 
-    <!-- <param name="robot_description" command="$(find xacro)/xacro - -inorder $(find baxter_description)/urdf/baxter.urdf.xacro"/> -->
+    <node name="cam_rgb_extr" pkg="rs_extractor2_panda" type="rs_sync_rgb_extractor.py"
+          args="-sp $(arg sav_path)"/>
 
-    <!-- send fake joint values -->
-    <!-- <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher"> -->
-    <!-- <param name="use_gui" value="TRUE"/> -->
-    <!-- </node> -->
+    <node name="cam_pcd_extr" pkg="rs_extractor2_panda" type="rs_sync_pcd_extractor.py"
+          args="-sp $(arg sav_path)"/>
 
-    <!-- Combine joint values -->
-    <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="state_publisher" />-->
+    <node name="rob_jst_extr" pkg="rs_extractor2_panda" type="rob_sync_jst_extractor.py"
+          args="-sp $(arg sav_path)"/>
 
-    <!-- publish robot and joint states -->
-    <!-- <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher" />
-    <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher" />
-    <node name="jsp_gui" pkg="joint_state_publisher_gui" type="joint_state_publisher_gui" /> -->
-
-    <!-- Show realsense pointcloud in Rviz   -->
-    <!-- <node name="rviz" pkg="rviz" type="rviz" args="-d $(find realsense2_camera)/rviz/pointcloud.rviz" required="true" /> -->
-
-    <!-- Show in Robot in Rviz   -->
-    <!-- <node name="rviz" pkg="rviz" type="rviz" args="-d $(find baxter_description)/launch/baxter.rviz"/> -->
-
-    <!-- Fake transform from world origin to robot origin (base) -->
-    <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
-    <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
-
-    <!--
-    /camera/color/camera_info
-    /camera/color/image_raw
-    /camera/depth/color/points
-    "/camera/depth/image_rect_raw"
-    /clock
-    /robot/digital_io/left_button_show/state
-    /robot/joint_states
-    /robot/limb/left/endpoint_state
-    /rosout
-    /rosout_agg
-    /tf -->
-
-    <!-- <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py" args="- -file $(arg sav_path)"/> -->
-
-    <node name="cam_rgb_extr" pkg="rs_extractor2" type="rs_sync_rgb_extractor.py"
-    args="-sp $(arg sav_path)"/>
-
-    <node name="cam_pcd_extr" pkg="rs_extractor2" type="rs_sync_pcd_extractor.py"
-    args="-sp $(arg sav_path)"/>
-
-    <!-- <node name="rob_digio_extr" pkg="rs_extractor2" type="rob_digio_extractor.py"
-    args="-sp $(arg sav_path)"/> -->
-
-    <node name="rob_jst_extr" pkg="rs_extractor2" type="rob_sync_jst_extractor.py"
-    args="-sp $(arg sav_path)"/>
-
-    <node name="rob_lee_extr" pkg="rs_extractor2" type="rob_sync_lee_extractor.py"
-    args="-sp $(arg sav_path)"/>
-
-
-
-    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
-
-    <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
-    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
-    args="- -file $(arg sav_path)"/> -->
+    <node name="rob_lee_extr" pkg="rs_extractor2_panda" type="rob_sync_lee_extractor.py"
+          args="-sp $(arg sav_path)"/>
 
   </group>
 </launch>

@@ -58,18 +58,18 @@
 
     <!-- Fake transform from world origin to robot origin (base) -->
     <!-- <node pkg="tf" type="static_transform_publisher" name="$(anon tf)" args="0 0 0 0 0 0 /world /base 30" /> -->
-    <!-- <include file="$(find rs_extractor2)/launch/extract.launch" /> -->
+    <!-- <include file="$(find rs_extractor2_panda)/launch/extract.launch" /> -->
 
-    <node name="depth_extr" pkg="rs_extractor2" type="rs_depth_extractor.py"
+    <node name="depth_extr" pkg="rs_extractor2_panda" type="rs_depth_extractor.py"
     args="--file $(arg sav_path)"/>
 
-    <node name="rgb_extr" pkg="rs_extractor2" type="rs_rgb_extractor.py"
+    <node name="rgb_extr" pkg="rs_extractor2_panda" type="rs_rgb_extractor.py"
     args="--file $(arg sav_path)"/>
 
-    <!-- <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py" /> -->
+    <!-- <node name="rob_st_extr" pkg="rs_extractor2_panda" type="baxter_st_extractor.py" /> -->
 
     <!-- <node name="rob_st_extr" pkg="baxter_examples" type="joint_recorder.py" args=" $(filename)  100"/> -->
-    <node name="rob_st_extr" pkg="rs_extractor2" type="baxter_st_extractor.py"
+    <node name="rob_st_extr" pkg="rs_extractor2_panda" type="baxter_st_extractor.py"
     args="--file $(arg sav_path)"/>
 
     <!-- record bagfile -->
